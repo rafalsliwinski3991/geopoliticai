@@ -16,6 +16,7 @@ def _complete_tree(root: Path) -> None:
         ".claude/commands/rs-foo.md",
         ".opencode/command/rs-foo.md",
         ".github/prompts/rs-foo.prompt.md",
+        ".github/skills/rs-foo/SKILL.md",
         ".agents/skills/rs-foo/SKILL.md",
         ".claude/skills/bar/SKILL.md",
         ".github/skills/bar/SKILL.md",
@@ -43,6 +44,7 @@ def test_missing_command_port_is_reported(tmp_path):
     # Arrange
     _complete_tree(tmp_path)
     (tmp_path / ".github/prompts/rs-foo.prompt.md").unlink()
+    (tmp_path / ".github/skills/rs-foo/SKILL.md").unlink()
     (tmp_path / ".agents/skills/rs-foo/SKILL.md").unlink()
 
     # Act
@@ -51,6 +53,7 @@ def test_missing_command_port_is_reported(tmp_path):
     # Assert
     assert missing == [
         ".github/prompts/rs-foo.prompt.md",
+        ".github/skills/rs-foo/SKILL.md",
         ".agents/skills/rs-foo/SKILL.md",
     ]
 

@@ -72,8 +72,8 @@ Rules that hold in every subcommand:
 
 ## `/e2e new "<prompt>"`
 
-1. Decide whether the prompt states the steps and the pass condition. If either is open, ask at most three
-   questions with AskUserQuestion, each with a recommended answer.
+1. Decide whether the prompt states the steps and the pass condition. If either is open, ask the user at most
+   three questions, each with a recommended answer.
 2. Pick a kebab-case `<name>` naming the behaviour. Draft `test_specs/<name>.md` with these sections:
    `# <Title>`, `## Preconditions`, `## Steps` (numbered), `## Expected results` (bullets). Show it.
 3. Ask the user to approve it. On changes, revise and show it again. Write nothing under `tests/` before approval.

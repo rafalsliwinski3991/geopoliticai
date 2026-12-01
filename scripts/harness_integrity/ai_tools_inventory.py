@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMMAND_PORTS = [
     ".opencode/command/{name}.md",
     ".github/prompts/{name}.prompt.md",
+    ".github/skills/{name}/SKILL.md",
     ".agents/skills/{name}/SKILL.md",
 ]
 SKILL_COPIES = [
