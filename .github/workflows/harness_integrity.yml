@@ -68,14 +68,19 @@ jobs:
         run: make inventory
 
       # The run logs moved to one folder; a command copied from an old branch
-      # would quietly bring the retired names back.
+      # would quietly bring the retired names back. `git grep` skips absent
+      # paths, where grep exits 2 and an `if` reads that as "no match".
       - name: No harness file names the retired log folders
         run: |
-          if grep -rsInE "docs/(cc|opencode)_logs" \
+          status=0
+          git grep -nIE "docs/(cc|opencode)_logs" -- \
             .claude/commands .claude/agents .claude/skills \
             .opencode/command .opencode/agents .opencode/agent \
             .agents/skills \
-            .github/prompts .github/agents .github/copilot-instructions.md AGENTS.md; then
+            .github/prompts .github/agents .github/copilot-instructions.md AGENTS.md \
+            || status=$?
+          if [ "$status" -eq 0 ]; then
             echo "Use docs/harness_logs/ (see docs/harness_logs/TEMPLATE.md)." >&2
             exit 1
           fi
+          [ "$status" -eq 1 ] || exit "$status"
