@@ -9,11 +9,7 @@ __pycache__/
 .codex/plugins/
 tmp
 docs/cc_logs/
-docs/harness_logs/*
-!docs/harness_logs/TEMPLATE.md
 docs/plan-reviews/
-docs/plans/
-docs/brainstorming/
 docs/audits/
 node_modules/
 
@@ -21,3 +17,20 @@ deploy/tests/certs/
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# rs-harness
+docs/brainstorming/
+docs/plans/
+docs/harness_logs/*
+!docs/harness_logs/TEMPLATE.md
+.claude/settings.local.json
+
+# Installed by rs-harness's scripts/install.py in each clone (CLAUDE.md, Layout)
+.claude/*/rs-*
+.opencode/*/rs-*
+.github/*/rs-*
+.agents/*/rs-*
+.rs-harness-version
+scripts/log_metrics.py
+scripts/check_conventions.py
+scripts/conventions_baseline.txt

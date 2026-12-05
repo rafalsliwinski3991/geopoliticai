@@ -51,7 +51,7 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
   ```
 - CI (`tests.yml`) also runs `uv run python manage.py test --exclude-tag=integration` in
   `web_backend/`, `npm ci && npm test && npm run build` in `frontend/chat/`, and, from the root,
-  `uvx ruff check deploy/ scripts/` and `uvx --with pydantic --with openai pytest deploy/tests scripts/tests`.
+  `uvx ruff check deploy/ scripts/` and `uvx pytest deploy/tests scripts/tests`.
   Its `mcp-server-tests` job lints and unit-tests `mcp_server/`, runs the container and peer tests,
   and runs the client contract test against Compose's `mcp-server`.
 
@@ -61,7 +61,8 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
   the Django service that owns accounts, admin, the public pages, and every user-keyed table.
   `frontend/chat/` is the chat SPA, served statically by nginx at `/chat`. The two Python services
   never import each other; they share only Postgres and the root `.env`, and agentic-backend reaches
-  the sandbox over the internal `sandbox` network.
+  the sandbox over the internal `sandbox` network. Never propose an HTTP, gRPC, or queue adapter
+  between the two services: none is deployed, and one would break the thread and quota paths.
 - `mcp_server/` is a separate uv project, the code sandbox's MCP server (FastAPI hosting the MCP
   SDK); it never imports, and is never imported by, the other services. It answers its own container,
   where model-written code runs, nothing but `GET /health` (`app.LocalPeerGate`), so it must run with
@@ -69,6 +70,11 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
 - The root `docker-compose*.yml` files are the live stack (`build:` for dev, `image:` for production,
   which only pulls). The root `Dockerfile` and `requirements.txt` are unused compatibility files;
   re-export `requirements.txt` (command in its header) whenever `agentic_backend/uv.lock` changes.
+- Files named `rs-*`, `.rs-harness-version`, and the scripts `scripts/log_metrics.py`,
+  `scripts/check_conventions.py`, and `scripts/conventions_baseline.txt` are gitignored copies
+  written by the rs-harness repository's `scripts/install.py`: a fresh clone or worktree runs it,
+  and an update needs `--force`, since it will not overwrite an ignored file. Change them in
+  rs-harness, since the next install overwrites an edit made here.
 
 ```text
 orchestrator     START -> supervisor -> tools | END (a chat answer);  tools -> supervisor -> END
@@ -83,8 +89,9 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
 
 ## Naming
 
-- Python functions are verb-first (`start_span`), except tests, which the `unit-tests` skill names
-  as sentences, and a pure getter whose siblings are nouns (`quota_day` beside `quota_used`). Types
+- Python functions are verb-first (`start_span`), except tests, which the `rs-unit-tests`
+  skill names as sentences, and a pure getter whose siblings are nouns (`quota_day` beside
+  `quota_used`). Types
   and test fakes are nouns (`ExtractedPage`, `RecordingQuota`), module constants are UPPER_SNAKE
   (`TRACER_NAME`), and no name ends in `_helper` or `_util`.
 - Span names are snake_case (`fetch_source`); span attribute keys are dotted with a domain prefix
@@ -245,7 +252,7 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
 - In `agentic_backend/`, unit tests mirror the source: `src/<path>/<name>.py` is tested in
   `tests/unit_tests/<path>/test_<name>.py`, every test directory has an `__init__.py`, and each
   agent's compiled graph has its own `test_graph.py`. Frontend unit tests are Vitest in
-  `frontend/chat/`. Every test follows the `unit-tests` skill, including its review-blocking
+  `frontend/chat/`. Every test follows the `rs-unit-tests` skill, including its review-blocking
   `# Arrange`, `# Act`, and `# Assert` sections.
 - `agentic_backend/tests/contract_tests/` needs a running `mcp-server`, so a bare `pytest` and
   `make test` leave it out: `docker compose up -d --build --wait mcp-server`, then from
