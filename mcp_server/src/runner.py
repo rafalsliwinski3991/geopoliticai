@@ -82,6 +82,9 @@ async def run_code(code: str, *, run_as: str | None) -> RunResult:
     # A child that survived the kill is a server fault, not a reason to hold the slot.
     async with asyncio.timeout(LIMITS.reap_seconds):
         exit_code = await process.wait()
+        if timed_out:
+            # The kill closed the pipes, so the readers end; keep what came before it.
+            (stdout, out_cut), (stderr, err_cut) = await output
     stderr_text = stderr.decode(errors="replace")
     return RunResult(
         outcome=classify(exit_code, stderr_text, timed_out),

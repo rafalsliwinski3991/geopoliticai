@@ -124,6 +124,22 @@ async def test_a_run_past_the_wall_limit_is_killed_and_reported_as_a_timeout(
 
 
 @pytest.mark.anyio
+async def test_a_timed_out_run_keeps_what_it_printed_before_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The model reads how far a slow run got from what it printed before the kill."""
+    # Arrange
+    shorten_limits(monkeypatch, wall_seconds=SHORT_WALL_SECONDS)
+    code = "import time\nprint('started', flush=True)\ntime.sleep(60)"
+
+    # Act
+    result = await run_code(code, run_as=None)
+
+    # Assert
+    assert (result.outcome, result.stdout) == ("timeout", "started\n")
+
+
+@pytest.mark.anyio
 async def test_a_sleeping_run_is_stopped_by_the_wall_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
