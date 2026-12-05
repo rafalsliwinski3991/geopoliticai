@@ -16,7 +16,7 @@ import anyio
 import httpx
 import pytest
 from mcp import Client
-from mcp_types import CallToolResult
+from mcp.types import CallToolResult
 
 import runner
 from app import create_app
