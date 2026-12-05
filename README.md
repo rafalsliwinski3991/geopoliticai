@@ -316,7 +316,7 @@ Running, from `e2e/`:
 
 If a run hits a 429 (quota spent), `make e2e-user` refills every test user's quota.
 
-In Claude Code, `/e2e new "<prompt>"`, `/e2e run [name]` and `/e2e update <name>` write, run and explain
+In Claude Code or Copilot CLI, `/e2e new "<prompt>"`, `/e2e run [name]` and `/e2e update <name>` write, run and explain
 tests from the specs.
 
 In GitHub Actions, dispatch the `E2E` workflow by hand before a deploy; nothing waits for it. It builds the

@@ -23,8 +23,8 @@ respective directories as real directories and are left untouched by that target
 `Makefile`, read by `sync-copilot` and `link-skills` alike). It needs the
 `@langchain/quickjs` code interpreter and a `swarm_task` PTC tool, which none of
 them provides; loading it there would offer the model tools that do not exist.
-`e2e` is excluded the same way: it drives Claude's `AskUserQuestion` and this
-repo's Compose stack, and has no port.
+`e2e` is excluded from copies and links, but Copilot CLI discovers it directly
+in `.claude/skills/`. It uses this repo's Compose stack and is user-invoked.
 
 `disable-model-invocation: true` is honoured by Claude Code only. OpenCode and
 Antigravity load every skill they find and keep no invocation flag.
@@ -77,21 +77,30 @@ reusing the brainstorm's date with its own topic slug.
 
 ## Copilot
 
-`.github/skills/` mirrors `.claude/skills/` as real copies (Copilot does not
-read the Claude tree), refreshed by `make sync-copilot`. `swarm` and `e2e` are
-excluded for the same reasons as in OpenCode.
+Copilot CLI reads `.claude/skills/`, `.claude/agents/`, and `.claude/commands/`
+as well as `.github/skills/` and `.agents/skills/`. Project skills under
+`.github/skills/` take precedence. `make sync-copilot` copies the shared skills
+there and generates a CLI skill for each Copilot prompt, so CLI uses the
+Copilot workflow rather than the Antigravity skill of the same name.
+`swarm` is disabled for CLI in `.github/copilot/settings.json` because it needs
+the QuickJS PTC runtime. Invoke `/e2e` explicitly to generate or run E2E tests.
 
-Claude commands are ported to `.github/prompts/<name>.prompt.md`, Copilot's
-slash-command format: `allowed-tools` becomes `tools` with Copilot tool names,
-and `agent: agent` replaces Claude's implicit write access.
+Claude commands are ported to `.github/prompts/<name>.prompt.md` for VS Code.
+CLI does not load these prompt files directly: each generated
+`.github/skills/<name>/SKILL.md` reads its corresponding prompt and passes the
+user's arguments. Prompt frontmatter is VS Code metadata, not CLI permissions.
 Copilot runs helpers as custom agents in `.github/agents/` through its `agent` tool; only
 `rs-improve-codebase`'s port uses them so far.
 
 `make sync-copilot` rebuilds `.github/skills/` from scratch rather than copying
 over it, so a skill deleted from `.claude/skills/` disappears downstream too.
 Anything hand-written under `.github/skills/` is destroyed with it: edit
-`.claude/skills/` and re-run the target. `.github/prompts/` is not synced and is
-maintained by hand.
+`.claude/skills/` or `.github/prompts/` and re-run the target.
+`.github/prompts/` is maintained by hand. CLI also reads project MCP servers
+from `.mcp.json`; other integrations, such as Asana, need their own configured
+server. Use `/env` to check what the current session loaded.
+CLI loads project settings and MCP servers only after the repository is trusted;
+restart or reload the session after changing the harness.
 
 `make link-skills` prunes only symlinks, leaving OpenCode-only and
 Antigravity-only real directories in place, and refuses to link a canonical

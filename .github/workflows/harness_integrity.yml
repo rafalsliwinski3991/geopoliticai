@@ -8,6 +8,7 @@ on:
       - ".agents/**"
       - ".github/skills/**"
       - ".github/prompts/**"
+      - ".github/copilot/**"
       - ".github/copilot-instructions.md"
       - "AGENTS.md"
       - "CLAUDE.md"

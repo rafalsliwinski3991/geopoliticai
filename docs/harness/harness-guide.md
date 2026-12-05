@@ -214,7 +214,7 @@ runtime via `define_subagent` and `invoke_subagent` (`Model: "flash"` for `prefl
 ## Skills
 
 Skills load on their own when a task matches their description; you can also call one by name. `e2e`
-carries `disable-model-invocation: true`, so Claude Code loads it only when you ask (OpenCode and
+carries `disable-model-invocation: true`, so Claude Code and Copilot CLI load it only when you ask (OpenCode and
 Antigravity ignore the flag).
 
 ### Writing
@@ -251,7 +251,7 @@ Antigravity ignore the flag).
 | Skill | Load it when |
 |---|---|
 | `swarm` | Fanning many independent items out to subagents. Claude Code only: it needs a `swarm_task` tool the other harnesses lack |
-| `e2e` | Only on `/e2e`: writing, running, or explaining a Playwright test of the app. Claude Code only: it drives `AskUserQuestion` and this repo's Compose stack |
+| `e2e` | Only on `/e2e`: writing, running, or explaining a Playwright test of the app. Claude Code and Copilot CLI discover it in `.claude/skills/`; it uses this repo's Compose stack |
 
 ## Where the outputs land
 
@@ -273,7 +273,7 @@ themselves. `/rs-implement-plan` resumes from its ledger: a unit marked `complet
 | Piece | How it reaches OpenCode | How it reaches Copilot | How it reaches Antigravity |
 |---|---|---|---|
 | Skills | `make link-skills` symlinks into `.claude/skills/` | `make sync-copilot` rebuilds `.github/skills/` from scratch | `make link-skills` symlinks into `.claude/skills/` |
-| Commands | Copied by hand; body matches Claude's apart from steps that name a tool, path, or helper only Claude has, frontmatter swapped for `agent: build` and `model: opencode-go/glm-5.3-flash` | Ported by hand to `.github/prompts/`; `allowed-tools` becomes `tools` | Ported by hand to `.agents/skills/rs-*/SKILL.md`; frontmatter holds `name` and `description` |
+| Commands | Copied by hand; body matches Claude's apart from steps that name a tool, path, or helper only Claude has, frontmatter swapped for `agent: build` and `model: opencode-go/glm-5.3-flash` | Ported by hand to `.github/prompts/` for VS Code; `make sync-copilot` generates CLI skills pointing to those workflows | Ported by hand to `.agents/skills/rs-*/SKILL.md`; frontmatter holds `name` and `description` |
 | Guidance | `AGENTS.md` points at `CLAUDE.md` | `.github/copilot-instructions.md` points at `CLAUDE.md` | `AGENTS.md` points at `CLAUDE.md` |
 
 Exceptions to know about:
@@ -288,6 +288,9 @@ Exceptions to know about:
   Antigravity defines and invokes them via `define_subagent` and `invoke_subagent`, and all three non-Claude
   ports write the page locally instead of publishing.
 - `swarm` and `e2e` are skipped in all three ports (`SKIP_SKILLS` in the `Makefile`).
+- Copilot CLI discovers `.claude/skills/` directly, so `.github/copilot/settings.json` disables
+  `swarm` there as well. CLI skills under `.github/skills/` take precedence over the
+  Antigravity command skills, and read the matching `.github/prompts/` workflow on invocation.
 - Anything hand-written under `.github/skills/` is deleted by the next `make sync-copilot`. Edit
   `.claude/skills/` and re-run the target.
 

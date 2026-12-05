@@ -86,25 +86,24 @@ test-web-integration:
 test-mcp-server:
 	uv run --directory mcp_server pytest
 
-# Skills excluded from all non-Claude harnesses: they need a Claude-only
-# runtime, so neither `sync-copilot` nor `link-skills` propagates them.
-# `e2e` drives Claude-only tools (`AskUserQuestion`) and this repo's Compose
-# stack; it has no port.
+# Skills excluded from the copied and linked ports. Copilot CLI discovers
+# `e2e` directly in .claude/skills; `swarm` needs the Claude-only PTC runtime.
 SKIP_SKILLS := swarm e2e
 
 # `sync-copilot` rebuilds .github/skills from scratch: copying in place leaves a
 # skill that was deleted from the canonical tree behind forever, and a stale copy
 # is exactly the drift Harness Integrity's diff exists to catch. `set -e` keeps a failed
 # cp from being masked by the closing echo. Anything hand-written under
-# .github/skills is destroyed; edit .claude/skills and re-run this instead.
+# .github/skills is destroyed; edit .claude/skills or .github/prompts and re-run this instead.
 sync-copilot:
 	@set -e; rm -rf .github/skills; mkdir -p .github/skills; \
 		for d in .claude/skills/*/; do n=$$(basename $$d); \
 			case ' $(SKIP_SKILLS) ' in *" $$n "*) continue;; esac; \
 			cp -r $$d .github/skills/$$n; \
 			done; \
+		python3 scripts/harness_integrity/copilot_cli_commands.py; \
 		find .github/skills -name __pycache__ -type d -prune -exec rm -rf {} +; \
-		echo 'copied .claude/skills -> .github/skills (skipped: $(SKIP_SKILLS))'
+		echo 'synced Copilot skills and CLI command entries (skipped: $(SKIP_SKILLS))'
 
 inventory:
 	python3 scripts/harness_integrity/ai_tools_inventory.py $(SKIP_SKILLS)
@@ -150,7 +149,7 @@ help:
 		'migrate-web   Run Django migrations and create the cache table (owns `public`)' \
 		'migrate-agentic Run Alembic migrations for the agentic-owned schema (runs after migrate-web)' \
 		'createsuperuser Create a Django admin user' \
-		'sync-copilot Copy .claude/skills into .github/skills (Copilot keeps real copies, not symlinks)' \
+		'sync-copilot Copy shared skills and generate Copilot CLI command entries' \
 		'inventory Fail if a Claude command or skill is missing from OpenCode, Copilot, or Antigravity' \
 		'link-skills Symlink .claude/skills into .opencode/skills and .agents/skills (Claude Code is canonical; harness-only skills stay untouched)' \
 		'test-web-backend Run the Django service test suite (unit tests; integration excluded)' \
