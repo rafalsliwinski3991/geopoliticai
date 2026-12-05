@@ -61,7 +61,8 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
   the Django service that owns accounts, admin, the public pages, and every user-keyed table.
   `frontend/chat/` is the chat SPA, served statically by nginx at `/chat`. The two Python services
   never import each other; they share only Postgres and the root `.env`, and agentic-backend reaches
-  the sandbox over the internal `sandbox` network.
+  the sandbox over the internal `sandbox` network. Never propose an HTTP, gRPC, or queue adapter
+  between the two services: none is deployed, and one would break the thread and quota paths.
 - `mcp_server/` is a separate uv project, the code sandbox's MCP server (FastAPI hosting the MCP
   SDK); it never imports, and is never imported by, the other services. It answers its own container,
   where model-written code runs, nothing but `GET /health` (`app.LocalPeerGate`), so it must run with
