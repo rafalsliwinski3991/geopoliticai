@@ -148,8 +148,9 @@ async def test_a_server_fault_raises_sandbox_unavailable(
     # Act + Assert
     with pytest.raises(
         SandboxUnavailableError, match="The code sandbox is unavailable."
-    ):
+    ) as raised:
         await code_sandbox.run_code(CODE)
+    assert raised.value.status == 503
 
 
 @pytest.mark.anyio
@@ -157,11 +158,18 @@ async def test_a_server_fault_raises_sandbox_unavailable(
     "failure",
     [
         ExceptionGroup("unhandled errors", [httpx.ConnectError("refused")]),
+        httpx.ConnectError("refused"),
         TimeoutError(),
         McpError(ErrorData(code=-32600, message="Session terminated")),
         RuntimeError("Invalid structured content returned by tool run_python"),
     ],
-    ids=["refused connection", "timeout", "protocol error", "result fails schema"],
+    ids=[
+        "refused connection",
+        "bare transport error",
+        "timeout",
+        "protocol error",
+        "result fails schema",
+    ],
 )
 async def test_an_unreachable_sandbox_raises_sandbox_unavailable(
     monkeypatch: pytest.MonkeyPatch, failure: Exception
