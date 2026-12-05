@@ -14,7 +14,6 @@ on:
       - "CLAUDE.md"
       - "Makefile"
       - "scripts/harness_integrity/**"
-      - "scripts/log_metrics.py"
       - "docs/harness_logs/TEMPLATE.md"
 
 jobs:

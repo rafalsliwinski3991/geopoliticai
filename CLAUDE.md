@@ -70,11 +70,11 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
 - The root `docker-compose*.yml` files are the live stack (`build:` for dev, `image:` for production,
   which only pulls). The root `Dockerfile` and `requirements.txt` are unused compatibility files;
   re-export `requirements.txt` (command in its header) whenever `agentic_backend/uv.lock` changes.
-- Files named `rs-*` and `.rs-harness-version` are gitignored copies written by the rs-harness
-  repository's `scripts/install.py`: a fresh clone or worktree runs it, and an update needs
-  `--force`, since it will not overwrite an ignored file. Change them in rs-harness, since the next
-  install overwrites an edit made here; the same holds for the tracked scripts it installs.
-  `scripts/conventions_baseline.txt` only shrinks: remove a line when you fix its offender, never add one.
+- Files named `rs-*`, `.rs-harness-version`, and the scripts `scripts/log_metrics.py`,
+  `scripts/check_conventions.py`, and `scripts/conventions_baseline.txt` are gitignored copies
+  written by the rs-harness repository's `scripts/install.py`: a fresh clone or worktree runs it,
+  and an update needs `--force`, since it will not overwrite an ignored file. Change them in
+  rs-harness, since the next install overwrites an edit made here.
 
 ```text
 orchestrator     START -> supervisor -> tools | END (a chat answer);  tools -> supervisor -> END

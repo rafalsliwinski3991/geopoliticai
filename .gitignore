@@ -28,3 +28,6 @@ docs/harness_logs/*
 # Installed by rs-harness's scripts/install.py in each clone (CLAUDE.md, Layout)
 rs-*
 .rs-harness-version
+scripts/log_metrics.py
+scripts/check_conventions.py
+scripts/conventions_baseline.txt
