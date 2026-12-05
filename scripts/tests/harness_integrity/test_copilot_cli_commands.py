@@ -42,3 +42,26 @@ def test_a_prompt_cannot_overwrite_an_existing_skill(tmp_path: Path):
     with pytest.raises(FileExistsError):
         copilot_cli_commands.write_skills(tmp_path)
     assert skill.read_text() == "Existing skill"
+
+
+@pytest.mark.parametrize(
+    "frontmatter",
+    [
+        "name: rs-foo\ndescription: Do the thing\n",
+        "name: rs-foo\ndescription: true\n",
+        'name: rs-foo\n---\ndescription: "Do the thing"\n',
+    ],
+    ids=["unquoted", "not a string", "only in the body"],
+)
+def test_a_prompt_without_a_quoted_frontmatter_description_is_refused(
+    tmp_path: Path, frontmatter: str
+):
+    """The description line is copied into the skill as is, so it must be a quoted string."""
+    # Arrange
+    prompts = tmp_path / ".github/prompts"
+    prompts.mkdir(parents=True)
+    (prompts / "rs-foo.prompt.md").write_text(f"---\n{frontmatter}---\nWorkflow\n")
+
+    # Act + Assert
+    with pytest.raises(ValueError, match="rs-foo.prompt.md"):
+        copilot_cli_commands.write_skills(tmp_path)

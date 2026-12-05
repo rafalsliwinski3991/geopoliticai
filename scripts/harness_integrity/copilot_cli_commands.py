@@ -6,15 +6,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def read_description(prompt: Path) -> str:
+    """Return the frontmatter's `description:` line; its value must be a JSON string."""
+    lines = prompt.read_text().splitlines()
+    frontmatter = lines[1 : lines.index("---", 1)] if "---" in lines[1:] else []
+    for line in frontmatter:
+        if line.startswith("description: "):
+            try:
+                value = json.loads(line.removeprefix("description: "))
+            except json.JSONDecodeError:
+                value = None
+            if isinstance(value, str):
+                return line
+    raise ValueError(f"{prompt.name}: needs a double-quoted frontmatter description")
+
+
 def write_skills(root: Path) -> None:
     """Create one CLI entry point per Copilot prompt."""
     for prompt in sorted((root / ".github/prompts").glob("*.prompt.md")):
         name = prompt.name.removesuffix(".prompt.md")
-        lines = prompt.read_text().splitlines()
-        description = next(
-            line for line in lines[1:] if line.startswith("description: ")
-        )
-        json.loads(description.removeprefix("description: "))
+        description = read_description(prompt)
         skill = root / ".github/skills" / name / "SKILL.md"
         if skill.exists():
             raise FileExistsError(f"CLI command collides with existing skill: {skill}")
