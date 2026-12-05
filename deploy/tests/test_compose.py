@@ -67,6 +67,17 @@ def read_services(name: str) -> dict[str, dict[str, str]]:
     return {service: read_mapping(block) for service, block in services.items()}
 
 
+def find_sandbox_members(services: dict[str, dict[str, str]]) -> set[str]:
+    """Services on the sandbox network, or inside a peer's network namespace."""
+    return {
+        service
+        for service, settings in services.items()
+        if re.search(r"\bsandbox\b", settings.get("networks", ""))
+        or settings.get("network_mode", "").strip("\"'").removeprefix("service:")
+        in SANDBOX_PEERS
+    }
+
+
 @pytest.mark.parametrize("setting", ISOLATION)
 def test_the_sandbox_keeps_each_isolation_setting(setting: str) -> None:
     """Each setting closes one way out for model-written code; without it the
@@ -111,15 +122,28 @@ def test_only_the_api_shares_the_sandbox_network(name: str) -> None:
     Phoenix, and the web backend stay off it."""
     # Arrange
     # Act
-    services = read_services(name)
+    members = find_sandbox_members(read_services(name))
 
     # Assert
-    members = {
-        service
-        for service, settings in services.items()
-        if re.search(r"\bsandbox\b", settings.get("networks", ""))
-    }
     assert members <= SANDBOX_PEERS
+
+
+@pytest.mark.parametrize(
+    "network_mode", ["service:agentic-backend", '"service:mcp-server"']
+)
+def test_a_service_inside_a_peers_network_namespace_counts_as_on_the_sandbox_network(
+    network_mode: str,
+) -> None:
+    """`network_mode: service:<peer>` puts a service on the sandbox network without
+    listing it under `networks`."""
+    # Arrange
+    services = {"web-backend": {"network_mode": network_mode}}
+
+    # Act
+    members = find_sandbox_members(services)
+
+    # Assert
+    assert members == {"web-backend"}
 
 
 def test_production_only_adds_a_restart_policy_to_the_sandbox() -> None:
