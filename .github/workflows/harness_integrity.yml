@@ -16,7 +16,6 @@ on:
       - "scripts/harness_integrity/**"
       - "scripts/log_metrics.py"
       - "docs/harness_logs/TEMPLATE.md"
-      - "ai_tools_notes.md"
 
 jobs:
   harness-integrity:

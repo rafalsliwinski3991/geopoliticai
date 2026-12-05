@@ -51,7 +51,7 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
   ```
 - CI (`tests.yml`) also runs `uv run python manage.py test --exclude-tag=integration` in
   `web_backend/`, `npm ci && npm test && npm run build` in `frontend/chat/`, and, from the root,
-  `uvx ruff check deploy/ scripts/` and `uvx --with pydantic --with openai pytest deploy/tests scripts/tests`.
+  `uvx ruff check deploy/ scripts/` and `uvx pytest deploy/tests scripts/tests`.
   Its `mcp-server-tests` job lints and unit-tests `mcp_server/`, runs the container and peer tests,
   and runs the client contract test against Compose's `mcp-server`.
 
