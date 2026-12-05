@@ -23,6 +23,16 @@ code. Where the two disagree, the code wins and the disagreement goes in the pla
 The brainstorm records settled decisions. Treat them as decided, not as options to
 reopen. Your job is to turn them into ordered, reviewable work.
 
+Check the brainstorm's approval, status, frontier, and carried flags before
+drafting. An In progress or Closed early artifact, or one with open questions,
+is not a complete design: ask whether to resume the brainstorm or plan only an
+explicitly agreed subset. If approval is pending or absent, ask the user to
+review and approve the artifact and any agreed subset before planning; stop if
+they do not approve. Do not treat unresolved design choices as settled; ask the
+user if a choice blocks a safe plan. Resolve factual flags with verified
+evidence or the user. Preserve any remaining flags in the plan with their impact
+and a concrete follow-up; do not silently decide them.
+
 When a proposed change depends on a current external framework or library API,
 resolve its exact library and version through Context7's `resolve-library-id`,
 then verify the relevant behavior with `query-docs`. Plan against the verified
@@ -166,7 +176,7 @@ Full-plan steps must be independently executable and testable. Prefer focused
 checkbox steps for test, implementation, validation, and commit actions; do not
 leave placeholders such as `TBD`, "add appropriate handling", or "write tests".
 
-In every tier, write the tests as the `unit-tests` skill's edge-case catalogue: a lightweight
+In every tier, write the tests as the `rs-unit-tests` skill's edge-case catalogue: a lightweight
 plan's Validation, a standard plan's test notes, and a full plan's test plan each hold one row per
 rule, the test name that guards it, and its file.
 
@@ -218,3 +228,6 @@ plan before handing it to `$rs-implement-plan`.
 
 Report back: the plan path, whether it was lightweight, standard, or full, the task
 or commit count where applicable, and the findings you accepted.
+
+Then tell the user to start a new session for implementation and pass it the plan path, so
+implementation starts from the plan rather than this session's context.

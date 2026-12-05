@@ -82,7 +82,7 @@ For a **lightweight plan**, inspect the named files and focused validation yours
 Write a short status and staleness note into the run log; do not spawn a scout just to
 produce one row for one contained change.
 
-For a **standard or full plan**, define the read-only `preflight-scout` subagent type with `define_subagent` (`Name: "preflight-scout"`, `Description: "Read-only pre-flight pass for a plan run. Compares an implementation plan against the current repo and reports per-commit status, risk, and staleness. Never writes."`, `SystemPrompt: "You are the pre-flight scout for a plan run. You compare a written plan against the repository as it actually is today, and you never modify anything. Your entire output is one table plus a short list of blockers."`, `EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`), then launch it with `invoke_subagent` (`TypeName: "preflight-scout"`, `Role: "Pre-flight Scout"`, `Model: "flash"`), giving it the plan path and this brief:
+For a **standard or full plan**, define the read-only `rs-preflight-scout` subagent type with `define_subagent` (`Name: "rs-preflight-scout"`, `Description: "Read-only pre-flight pass for a plan run. Compares an implementation plan against the current repo and reports per-commit status, risk, and staleness. Never writes."`, `SystemPrompt: "You are the pre-flight scout for a plan run. You compare a written plan against the repository as it actually is today, and you never modify anything. Your entire output is one table plus a short list of blockers."`, `EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`), then launch it with `invoke_subagent` (`TypeName: "rs-preflight-scout"`, `Role: "Pre-flight Scout"`, `Model: "flash"`), giving it the plan path and this brief:
 
 > Compare the plan at `<path>` against this repository as it is right now. Read the actual files the
 > plan names — never trust the plan's description of the code. Produce **one markdown table, one row
@@ -101,7 +101,7 @@ For a **standard or full plan**, define the read-only `preflight-scout` subagent
 > against the current code. Write nothing to disk and change nothing. Your final message is your whole
 > output: the table and the blockers.
 
-After launching `preflight-scout`, end your turn (call no more tools) and wait for its message. Write the scout's table and blockers into the run log verbatim.
+After launching `rs-preflight-scout`, end your turn (call no more tools) and wait for its message. Write the scout's table and blockers into the run log verbatim.
 
 If every task or commit comes back `already applied` with no blockers, stop here: report to the user that
 the plan appears fully implemented and ask whether they still want a new version (for example, to
@@ -113,7 +113,7 @@ For a **lightweight plan**, self-review the proposed change against the live cod
 Check its exact behavior, focused validation, and applicable guidance. Do not dispatch review
 subagents unless a concrete discovery raises the plan's tier.
 
-For a **standard plan**, define and launch only `correctness-lens` (`Model: "inherit"`). Give it the brainstorm or context doc this
+For a **standard plan**, define and launch only `rs-correctness-lens` (`Model: "inherit"`). Give it the brainstorm or context doc this
 plan was built from (if named), the plan path, and the scout's table. It must read actual source
 files and return only severity-ranked correctness, regression, error-path, or test-gap findings.
 
@@ -124,19 +124,19 @@ review, there is no diff yet — these subagents review the plan's **proposed** 
 against the live repository, as if deciding whether to approve them before a single line is written.
 
 Define the needed lens subagent types with `define_subagent`:
-- `Name: "correctness-lens"`, `Description: "Read-only review lens. Reviews a plan or diff for correctness defects — broken call sites, changed behaviour, error and state paths. Never writes."`, `SystemPrompt: "You are the correctness lens. You hunt for correctness defects in a plan or diff against the live repository and report them. You never modify anything."`, `EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`. Brief: For every commit in the plan, would
+- `Name: "rs-correctness-lens"`, `Description: "Read-only review lens. Reviews a plan or diff for correctness defects — broken call sites, changed behaviour, error and state paths. Never writes."`, `SystemPrompt: "You are the correctness lens. You hunt for correctness defects in a plan or diff against the live repository and report them. You never modify anything."`, `EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`. Brief: For every commit in the plan, would
   applying it exactly as written leave the repo importable, runnable, and its tests passing? Hunt for
   proposed code that references symbols, signatures, or files that don't exist or don't match; plan
   steps that assume a state the scout's table says isn't there; deletions whose callers would
   survive; commits that depend on a later commit's output; error or state paths the plan's code would
   quietly handle differently than today.
-- `Name: "framework-lens"`, `Description: "Read-only review lens. Checks a plan or diff against the installed versions of the frameworks it uses — correct current idiom, real API surfaces, valid version assumptions. Never writes."`, `SystemPrompt: "You are the framework lens. You check the plan or diff against the library versions actually installed in this repo, not against what the plan assumed. You never modify anything."`, `EnableWriteTools: false`, `EnableMCPTools: true`, `EnableSubagentTools: false`. Brief: For the frameworks, libraries, and
+- `Name: "rs-framework-lens"`, `Description: "Read-only review lens. Checks a plan or diff against the installed versions of the frameworks it uses — correct current idiom, real API surfaces, valid version assumptions. Never writes."`, `SystemPrompt: "You are the framework lens. You check the plan or diff against the library versions actually installed in this repo, not against what the plan assumed. You never modify anything."`, `EnableWriteTools: false`, `EnableMCPTools: true`, `EnableSubagentTools: false`. Brief: For the frameworks, libraries, and
   versions actually installed in this repo right now, is the plan's approach still the current
   correct idiom? Check every API surface the plan's code blocks call, every version constraint the
   plan assumes, and whether a newer or older installed version has moved the ground since the plan
   was written. Use Context7's `resolve-library-id` and `query-docs` when authoritative current
   library documentation is needed.
-- `Name: "guidance-compliance-lens"`, `Description: "Read-only review lens. Verifies that a plan or diff keeps this repo's own guidance files truthful and in sync. Never writes."`, `SystemPrompt: "You are the guidance-compliance lens. You check whether the repo's own documented rules were followed and whether its guidance files still describe the code truthfully. You never modify anything."`, `EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`. Brief: Read `AGENTS.md`,
+- `Name: "rs-guidance-compliance-lens"`, `Description: "Read-only review lens. Verifies that a plan or diff keeps this repo's own guidance files truthful and in sync. Never writes."`, `SystemPrompt: "You are the guidance-compliance lens. You check whether the repo's own documented rules were followed and whether its guidance files still describe the code truthfully. You never modify anything."`, `EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`. Brief: Read `AGENTS.md`,
   `CLAUDE.md`, and `.github/copilot-instructions.md` as they exist right now. Does the plan's
   migration/rollout section correctly identify every one this repo's own rules require updating, and
   does it describe changes that are still accurate given what these files currently say? Also flag
@@ -165,7 +165,7 @@ you rewrite or add meets the bar a fresh plan of its tier must meet: exact files
 validation commands, and for a full plan, real before/after code fitted to this repo, with imports
 and both sides of any public interface it touches. Leave no placeholders such as `TBD`, "add
 appropriate handling", or "write tests".
-Any test section you rewrite or add is `.agents/skills/unit-tests/SKILL.md`'s edge-case catalogue.
+Any test section you rewrite or add is `.agents/skills/rs-unit-tests/SKILL.md`'s edge-case catalogue.
 
 The new version keeps the previous version's tier and appropriate section structure: lightweight
 plans keep scope, change steps, validation, and applicable follow-up; standard plans keep scope,
@@ -243,7 +243,7 @@ run-log path.
 ## Standing rules
 
 - You are the only writer. Every review subagent has `EnableWriteTools: false`; asking one to change something will fail.
-- Every spawned subagent is defined with `define_subagent` and launched with `invoke_subagent`: `preflight-scout` uses `Model: "flash"`; the Step 3 lenses and `plan-critic` use `Model: "inherit"`.
+- Every spawned subagent is defined with `define_subagent` and launched with `invoke_subagent`: `rs-preflight-scout` uses `Model: "flash"`; the Step 3 lenses and `plan-critic` use `Model: "inherit"`.
 - The Step 5 critique runs at every tier, before the user is asked to approve.
 - Where the plan and the code disagree, the code wins, and the disagreement goes in the changelog.
 - The new version is a complete replacement, never a diff or a pointer back to the old one.

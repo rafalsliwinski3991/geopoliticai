@@ -70,6 +70,9 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
 - The root `docker-compose*.yml` files are the live stack (`build:` for dev, `image:` for production,
   which only pulls). The root `Dockerfile` and `requirements.txt` are unused compatibility files;
   re-export `requirements.txt` (command in its header) whenever `agentic_backend/uv.lock` changes.
+- Files named `rs-*`, and the scripts `.rs-harness-version` came with, are installed from the
+  rs-harness repository: change them there, since the next install overwrites an edit made here.
+  `scripts/conventions_baseline.txt` only shrinks: remove a line when you fix its offender, never add one.
 
 ```text
 orchestrator     START -> supervisor -> tools | END (a chat answer);  tools -> supervisor -> END
@@ -84,8 +87,9 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
 
 ## Naming
 
-- Python functions are verb-first (`start_span`), except tests, which the `unit-tests` skill names
-  as sentences, and a pure getter whose siblings are nouns (`quota_day` beside `quota_used`). Types
+- Python functions are verb-first (`start_span`), except tests, which the `rs-unit-tests`
+  skill names as sentences, and a pure getter whose siblings are nouns (`quota_day` beside
+  `quota_used`). Types
   and test fakes are nouns (`ExtractedPage`, `RecordingQuota`), module constants are UPPER_SNAKE
   (`TRACER_NAME`), and no name ends in `_helper` or `_util`.
 - Span names are snake_case (`fetch_source`); span attribute keys are dotted with a domain prefix
@@ -246,7 +250,7 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
 - In `agentic_backend/`, unit tests mirror the source: `src/<path>/<name>.py` is tested in
   `tests/unit_tests/<path>/test_<name>.py`, every test directory has an `__init__.py`, and each
   agent's compiled graph has its own `test_graph.py`. Frontend unit tests are Vitest in
-  `frontend/chat/`. Every test follows the `unit-tests` skill, including its review-blocking
+  `frontend/chat/`. Every test follows the `rs-unit-tests` skill, including its review-blocking
   `# Arrange`, `# Act`, and `# Assert` sections.
 - `agentic_backend/tests/contract_tests/` needs a running `mcp-server`, so a bare `pytest` and
   `make test` leave it out: `docker compose up -d --build --wait mcp-server`, then from

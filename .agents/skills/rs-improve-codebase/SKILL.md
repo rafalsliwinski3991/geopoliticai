@@ -13,7 +13,7 @@ user approves in Steps 5 and 6.
 Run folder: `docs/harness_logs/antigravity/<YYYYMonDD>_improve-<area-slug>/` (the tree is
 gitignored), created once Step 1 has settled the area. `<area-slug>` is that area's first path in
 kebab-case, with `/` and `_` written as `-` and any file extension dropped:
-`agentic-backend-src-agents-deep-expert`, `agentic-backend-src-api`. The run log there is
+`src-auth`, `src-api`. The run log there is
 `improve_codebase.md` and the page is `report.html`. If the log already exists, append a new dated
 section rather than overwriting it, and set its header's `status` back to `in-progress`. A stop in
 Step 1 before the area is settled writes no log.
@@ -56,8 +56,8 @@ path to a command only quoted and after `--`, and build no command from any othe
   or leaves nothing, ask for the area in chat with no suggestions.
 - Read `CLAUDE.md` in full. Its `## Naming` section and every rule it writes about where code lives
   and what it may import are the written rules, each with any exception written beside it.
-- When the architecture scout will run, read `.agents/skills/codebase-design/SKILL.md` and
-  `.agents/skills/codebase-design/DEEPENING.md`; the page uses their vocabulary.
+- When the architecture scout will run, read `.agents/skills/rs-codebase-design/SKILL.md` and
+  `.agents/skills/rs-codebase-design/DEEPENING.md`; the page uses their vocabulary.
 - List the area's files with `git ls-files -- <paths>`, leaving out lock files, migration folders,
   generated files (`e2e/tests/`), and binary files (images, fonts, PDFs). Stop when the list is
   empty. When it holds more than 100 files, ask the user to narrow the area, offering its
@@ -70,15 +70,15 @@ holds the kind, the paths, the current branch (`git branch --show-current`), and
 
 Define the read-only subagent types the kind calls for with `define_subagent` (`EnableWriteTools: false`, `EnableMCPTools: false`, `EnableSubagentTools: false`), then launch them in parallel with `invoke_subagent` (`Model: "inherit"`):
 
-- `Name: "architecture-scout"`, `Description: "Read-only scout for rs-improve-codebase. Reads one area of the code and returns deepening candidates in the codebase-design vocabulary. Never writes."`, `SystemPrompt: "You are the architecture scout for an rs-improve-codebase run. You read one area of the code and return deepening candidates in the shape your brief asks for. You never modify anything."`
-- `Name: "structure-scout"`, `Description: "Read-only scout for rs-improve-codebase. Checks one area of the code against the naming and layout rules CLAUDE.md writes down. Never writes."`, `SystemPrompt: "You are the structure scout for an rs-improve-codebase run. You check one area of the code against the naming and layout rules CLAUDE.md writes down and return findings in the shape your brief asks for. You never modify anything."`
+- `Name: "rs-architecture-scout"`, `Description: "Read-only scout for rs-improve-codebase. Reads one area of the code and returns deepening candidates in the rs-codebase-design vocabulary. Never writes."`, `SystemPrompt: "You are the architecture scout for an rs-improve-codebase run. You read one area of the code and return deepening candidates in the shape your brief asks for. You never modify anything."`
+- `Name: "rs-structure-scout"`, `Description: "Read-only scout for rs-improve-codebase. Checks one area of the code against the naming and layout rules CLAUDE.md writes down. Never writes."`, `SystemPrompt: "You are the structure scout for an rs-improve-codebase run. You check one area of the code against the naming and layout rules CLAUDE.md writes down and return findings in the shape your brief asks for. You never modify anything."`
 
 Give each its brief below with the file list filled in, and give the structure scout a kind only when the run names one of the six structure kinds. After launching the subagents, end your turn (call no more tools) and wait for their messages.
 
 **Architecture brief:**
 
-> Read every listed file, then `.agents/skills/codebase-design/SKILL.md` and
-> `.agents/skills/codebase-design/DEEPENING.md` by those exact paths. Use their vocabulary exactly:
+> Read every listed file, then `.agents/skills/rs-codebase-design/SKILL.md` and
+> `.agents/skills/rs-codebase-design/DEEPENING.md` by those exact paths. Use their vocabulary exactly:
 > module, interface, depth, seam, adapter, leverage, locality. Note where the code causes friction:
 > understanding one concept means bouncing between many small modules; a module is shallow, its
 > interface nearly as complex as its implementation; pure functions were pulled out for testing
@@ -193,13 +193,11 @@ Bounded path, these add to them:
 - Before the first commit, name the branch the commits will land on. On the repository's default
   branch, ask the user for a new branch name and create it first. Never push.
 - Before the first line, note every file that holds uncommitted edits (`git status --porcelain`),
-  and run the area's checks once: `make test` and `make lint` in `agentic_backend/`,
-  `make test-web-backend` from the root for `web_backend/`, `npm test && npm run build` in
-  `frontend/chat/`, or, for any other area, the check its design names. A check already red then is
+  and run the target repository's documented checks for the area once. A check already red then is
   named to the user and gates nothing: only a check that passed before the first line can fail a line.
 - For each approved line, list every file it will change before editing any: search the names it
   touches across code, templates, Makefiles, README files, Compose files, and `CLAUDE.md`, because
-  code is often reached by name. Never edit a generated file (`e2e/tests/`). When a listed file is
+  code is often reached by name. Follow the target repository's generated-file policy. When a listed file is
   among the noted ones, stop and ask. Make the change, run the checks, stage only the listed files,
   and commit.
 - When a check that passed before the first line fails, undo the line: restore the files that exist

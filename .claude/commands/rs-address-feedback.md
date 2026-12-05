@@ -104,8 +104,7 @@ For each unresolved thread, bottom-to-top layer order in stack mode, decide **ap
 3. **Verify with Context7 before you decide.** Any point that turns on framework or library
    behavior, and any fix that recommends an API or pattern, gets checked first: call
    `resolve-library-id` for the exact library, then `query-docs` for the version pinned in the
-   layer's lockfile (`agentic_backend/uv.lock`, `web_backend/uv.lock`, or
-   `frontend/chat/package-lock.json` at the head ref). Record each lookup (library, version, what
+   appropriate lockfile at the head ref. Record each lookup (library, version, what
    it confirmed) in the run log. A rejection the docs contradict becomes an apply; a fix the docs
    do not support is rewritten before applying.
 4. Classify: **apply** when the claim is factually right and the fix is small, local, and inside

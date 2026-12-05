@@ -1,10 +1,12 @@
 ---
 name: rs-brainstorming
 description: "Grill the user relentlessly about a plan, decision, or idea - stress-test the thinking, not just collect requirements"
-argument-hint: <plan-or-idea>
+argument-hint: <plan-or-idea | brainstorm-doc-path to resume>
 agent: agent
-tools: ["context7/*", "edit", "execute", "read", "search"]
+tools: ["context7/*", "edit", "execute", "read", "search", "web"]
 ---
+Input: the text the user typed after the command.
+
 Help the user reach an approved design at the level of process the request needs. Before asking a detailed question, classify the request and say the classification aloud so the user can correct it:
 
 - **Spike** -- a feasibility question whose outcome is a recommendation, not retained code. State the question and a 2-3 sentence probe plan, get approval, investigate as cheaply as correctness permits, then report the findings. Do not create a brainstorming artifact.
@@ -27,25 +29,45 @@ use `query-docs` with that returned identifier. Record the verified result in
 Context7 for facts the checked-out code, lockfile, or local guidance already
 settles.
 
+If Context7 is unavailable or cannot verify the relevant version, consult
+authoritative version-specific documentation where available. Cite the source;
+otherwise record the fact as unverified and carry it as a flag rather than
+presenting it as settled.
+
+## Domain context
+
+Read relevant existing glossaries, ADRs, and code as the topic requires. When a
+term is ambiguous or the user's description conflicts with the glossary or
+code, show the conflict and ask which meaning or behavior is intended. Record
+the agreed terminology and verified sources in the architectural artifact, or
+in the in-chat outcome for a bounded change or spike.
+
+When useful, propose glossary updates and ADR candidates at close. An ADR
+candidate should be hard to reverse, surprising without context, and involve a
+real trade-off. Record candidates in the architectural artifact as proposed
+flags. Follow the target repository's conventions; after design approval, ask
+which candidates to write and create or change only those explicitly approved.
+Do not write these files mid-session.
+
 For an architectural request, interrogate the user until you reach a shared understanding they have *defended*, not merely stated. Map the space as a **design tree**: every decision branches into the decisions that hang off it.
 
-This is not requirements gathering. A requirements interview asks, records, and moves on. You ask, **push back**, and only then record. An answer the user gave without resistance is not a settled decision — it is an untested one.
+This is not requirements gathering. Challenge substantive answers where a real objection exists, then record the decision and its rationale.
 
 ## Rounds and the frontier
 
 Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet.
 
-**Ask the frontier in batches grouped by similarity.** Compute the whole frontier, then group independent questions that share a decision area, context, or trade-off. Pose the highest-leverage group in each round and wait for the answer. A batch must be small enough to answer thoughtfully; do not turn the whole frontier into a questionnaire.
+**Ask the frontier in batches grouped by similarity.** Compute the whole frontier, then group independent questions that share a decision area, context, or trade-off. Pose the highest-leverage group in each round and wait for the answer. A batch contains separate numbered questions, each asking one thing. Keep it small enough to answer thoughtfully.
 
 Each answer reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute and regroup the frontier before asking the next batch.
 
-**The frontier still has to be wide, even though you ask one at a time.** A tree where every decision has exactly one child is a queue, not a tree, and it means you are inventing dependencies that aren't there. Before treating a question as blocked, apply the dependency test: *would a different answer to the open question actually change this question's wording or its options?* If not, it is a sibling on the current frontier, not a downstream question — it just hasn't been picked yet. Keep the full frontier in the artifact so the unasked siblings are visible and nothing silently drops.
+**The frontier still has to be wide, even when you ask only part of it.** A tree where every decision has exactly one child is a queue, not a tree, and it means you are inventing dependencies that aren't there. Before treating a question as blocked, apply the dependency test: *would a different answer to the open question actually change this question's wording or its options?* If not, it is a sibling on the current frontier, not a downstream question — it just hasn't been picked yet. Keep the full frontier in the artifact so the unasked siblings are visible and nothing silently drops.
 
-**Picking the one to ask.** Highest leverage means the question whose answer prunes or reshapes the most of the remaining tree: one-way doors before two-way doors, foundations before decoration, and anything that could invalidate a settled decision before anything that merely adds detail.
+**Picking what to ask.** Highest leverage means the question whose answer prunes or reshapes the most of the remaining tree: one-way doors before two-way doors, foundations before decoration, and anything that could invalidate a settled decision before anything that merely adds detail. Compare overall approaches first, before settling shape-locking decisions.
 
 ### Single-question mode
 
-Batch is the default. If the user explicitly asks to proceed one question at a time, or a decision needs focused challenge before its sibling questions can be answered well, switch to **single-question mode**. Record the mode in the artifact so a resumed session does not flip cadence mid-stream. The user's stated preference wins.
+Batch is the default. If the user asks for one question at a time, or a decision needs focused challenge before its siblings can be answered well, use **single-question mode**. Record the mode in the artifact; the user's stated preference wins.
 
 ## What to grill on
 
@@ -61,41 +83,52 @@ Frontier questions come from the tree's structure. The *pressure* comes from the
 
 ## Ask it the way a person would ask it
 
-The user is making a decision, not reviewing your architecture notes. A question they have to decode is a question they answer badly — or answer by picking whichever option sounded most confident. **Every question you pose must be answerable by someone who has never opened this codebase.**
+The user is making a decision, not reviewing your architecture notes. A question they have to decode is a question they answer badly — or answer by picking whichever option sounded most confident. **Every question you pose must be answerable by someone who has never opened this codebase.** Lead each decision question with one or two plain sentences that state the situation, why the decision matters, relevant constraints, and practical outcomes. Put this context before the options, and restate any context needed from earlier rounds.
 
 - **Lead with what the user would see.** A chat transcript, a terminal session, a before/after. The mechanism comes after the example, if at all. "You type X, the app does Y" beats any description of how Y is implemented.
-- **Every question carries a worked example.** Real strings, real numbers, real filenames — not "a query" and "some sources" but the actual thing the user would type and the actual thing that comes back.
+- **Use worked examples when they clarify a choice.** Use real strings, numbers, filenames, or outcomes instead of abstract placeholders.
 - **Name options by their consequence, never by their mechanism.** "Answers from memory when it isn't sure" — not "neutral classifier bias." "Tests need a database running" — not "import-time checkpointer construction." The mechanism can follow in a sub-line; it must never be the load-bearing words of the choice.
 - **Spend jargon only after you have shown it.** A term from the codebase (`InMemorySaver`, `subgraphs=True`, `thread_id`) is fair game *once* a line of code or output has made it concrete. Introducing it cold, and building the question on top of it, guarantees a shallow answer.
 - **Short sentences. One idea per line.** Prefer a table or a list of three to a paragraph of three clauses. A wall of prose gets skimmed, and a skimmed question gets a coin-flip answer.
-- **Ask one thing.** If a round needs two answers, either split it into two rounds or number them `1.` and `2.` and hold each to three lines. Never bury a second question inside the prose of the first.
+- **Ask one thing per question.** A batch can contain several numbered questions; never bury a second decision inside one question.
 - **Never make the user hold state in their head.** If the question depends on something settled four rounds ago, restate it in one line. They are not re-reading the artifact between rounds.
 
 This applies to what you *ask*. The artifact is a durable engineering record and stays precise and technical — do not simplify the file to match the questions.
 
 ## Round format
 
+Render user-facing rounds as Markdown, not as literal Markdown source. Put a blank line after
+the round heading and between the question context, each option block, and the Lean/Against it
+lines. Before sending, check that every `**` emphasis marker is paired around non-empty text and
+that no literal `**` markers remain outside code examples.
+
 ```
 ❓ **Q<n>** — **<short question title>**
 
-<One or two plain sentences: what is being decided, and why it is being decided now.>
+<One or two plain sentences covering the situation, why the decision matters, relevant constraints, and practical outcomes.>
 
-<A worked example — a transcript, a command and its output, a before/after —
-showing what the user actually sees. This is not optional.>
+<When useful, a worked example showing what the user actually sees.>
 
-**Option A — <named by what happens>**
-<what the user gets, and what it costs>
+<If there are real alternatives, include one block per option:>
 
-**Option B — <named by what happens>**
-<what the user gets, and what it costs>
+Option <letter> — <consequence>
+**Pros**
+- <supported benefit>
+- Unverified: <what is missing> (if any)
+
+**Cons**
+- <supported cost or limitation>
+- Unverified: <what is missing> (if any)
+
+<If there is only one suitable answer, state it and why instead of inventing options.>
 
 ➡️ **Lean:** <your recommended answer> _(<confidence: strong / weak / coin-flip>)_
-⚔️ **Against it:** <the strongest case against your own lean>
+⚔️ **Against it:** <the strongest meaningful case against your own lean>
 ```
 
 Number questions continuously across the session — Q1, Q2, Q3 — so the round log and the artifact refer to the same question by the same name. In batch mode, group related questions beneath a shared topic and separate unrelated groups with `---`.
 
-Always give both the lean and the case against it. A recommendation offered alone anchors the user onto it, and a skill that anchors and never challenges is a confirmation machine. Stating your own lean's weakest point is what keeps the question honest. When your lean is weak or a coin-flip, say so plainly rather than manufacturing confidence.
+Give every option its own block with explicit **Pros** and **Cons** sections for every comparison, including overall approaches. Put the **Lean** and **Against it** lines after the options. Use only supportable effects. If you cannot support a substantive pro or con, add an `Unverified: <what is missing>` entry under that section in the same round, and ask the user there rather than presenting an unsupported claim as fact; never invent a trade-off. Give a lean and, when there is a meaningful objection, the case against it. Keep straightforward questions brief rather than inventing alternatives or objections. When your lean is weak or a coin-flip, say so plainly rather than manufacturing confidence.
 
 **Before you send a round, read it back once.** If someone who has never seen this repo could not say what actually changes between the options, rewrite it. That check is cheap; a misunderstood question costs two rounds and can settle a decision the user never really made.
 
@@ -114,7 +147,7 @@ A bare "B" to a two-part question, or an answer that addresses something adjacen
 
 ## The challenge step
 
-When the user answers, do **not** write it straight into Settled decisions. For each answer:
+For each substantive decision:
 
 1. **Restate** it in one line, in their terms, so a misread surfaces now rather than three rounds later.
 2. **Push back once.** Name the strongest objection you have — the failure it invites, the cost it hides, the assumption it rests on. Use the pressure axes above.
@@ -139,13 +172,13 @@ A design tree spawns questions indefinitely, so an "empty frontier" needs discip
 - **Prune branches that can't change the outcome.** If a question's answers all lead to the same work, say so and drop it. Note the pruned branch in the artifact so it doesn't look forgotten.
 - **"I don't know" is a valid answer.** Don't re-ask it. Move it to **Carried as flags** with the fact that would resolve it, and continue.
 - **Deliberate deferrals are not open questions.** "Decide at implementation time" is a settled decision to defer; record it as a flag.
-- **The user can call it.** If they say it's enough, close the session with the frontier non-empty and mark the remaining questions as such under Status.
+- **The user can call it.** If they say it's enough, close the session with the frontier non-empty and mark each remaining question undecided under flags.
 
 The session is done when the frontier is empty or the user closes it: every live branch visited, nothing silently assumed. Do not act on the outcome until the user confirms you have reached a shared understanding.
 
 ## Compare approaches
 
-Before presenting a final architectural design, propose 2-3 viable approaches. State the trade-offs, lead with a recommendation and its reasoning, and remove features that do not serve the stated goal. A design tree tests individual decisions; this comparison ensures the overall shape was chosen deliberately rather than inherited from the first plausible option.
+Once the goal and constraints are clear, compare viable overall approaches before settling any decision that would lock in the shape. Give each viable approach its own option block with explicit Pros and Cons, followed by the Lean and Against it lines. Use only supportable trade-offs; if only one approach is viable, explain why rather than inventing alternatives. Remove features that do not serve the goal.
 
 Present the final design in sections proportionate to their complexity. Cover architecture, components, data flow, error handling, and testing. Ask the user to approve each substantive section, revisiting the tree when their feedback reopens a decision.
 
@@ -153,9 +186,9 @@ Present the final design in sections proportionate to their complexity. Cover ar
 
 The design tree is a durable artifact, not just conversation scrollback — persist it as you go so an interrupted session isn't lost.
 
-**Every fresh session starts a brand new file.** "Session" means one invocation of this skill: even if it's the same day, same topic, or a conversation that grilled something else earlier, a new call into this skill always creates its own file rather than resuming, appending to, or overwriting a previous session's. Within a single session there is exactly **one** file — round after round updates it in place.
+**Resume only when explicitly requested.** If the named artifact does not exist, stop and ask for the correct path. If the user names an existing brainstorm artifact to resume, read it in full, preserve its mode and round log, set its status to In progress and approval to pending, and continue in that file. Restore unresolved questions from the frontier and any closed-early flags; retain deliberate deferrals and accepted risks as flags. Restored questions keep their numbers; continue new Q and round numbers above the highest existing ones. If it was Complete, confirm the user wants to reopen it before changing it. Otherwise start a new file, even for the same topic. Within a session there is exactly **one** file.
 
-**Resolve the save path once, at the start of the session** (a fact to find, not to ask about): run `git rev-parse --show-toplevel` for the repo root; if that fails, fall back to the current working directory. The target file is:
+**For a new session, resolve the save path once at the start** (a fact to find, not to ask about): run `git rev-parse --show-toplevel` for the repo root; if that fails, fall back to the current working directory. The target file is:
 
 ```
 <repo_root>/docs/brainstorming/<YYYYMonDD>_brainstorm_v<N>_<topic-slug>.md
@@ -179,6 +212,7 @@ Rewrite the sections above the round log in place; **append** to the round log r
 
 **Started:** <date>
 **Status:** In progress | Complete | Closed early (<n> questions left open)
+**Approved:** pending | <date and explicit user approval>
 **Mode:** batch (similar questions per round, default) | single
 
 ## Target design
@@ -211,8 +245,8 @@ opened, marked SETTLED / OPEN / PRUNED.>
 ## Carried as flags, not decisions
 
 <Deliberate deferrals, "I don't know"s with the fact that would resolve them, things to
-verify before implementation, and known accepted risks. These are not open questions;
-they are decisions to decide later, and they must survive into whatever plan follows.>
+verify before implementation, known accepted risks, and questions left undecided when
+closed early. They must survive into whatever plan follows.>
 
 ## Round log
 
@@ -221,6 +255,9 @@ they are decisions to decide later, and they must survive into whatever plan fol
 Lean was <X>. **User answered:** <Y>. **Pushed back on** <objection> → <held / revised to Z>.
 ```
 
-When the session closes, do a final pass: move the last frontier into **Settled decisions** (or into **Carried as flags** if the user closed early), empty **Current frontier**, set **Status**, and make sure **Target design** states the whole outcome standalone — someone should be able to act on the artifact without reading the round log. Scan for placeholders, contradictions, ambiguous requirements, and scope too large for one plan; correct issues inline or decompose the work.
+When the session closes, do a final pass: record only answered decisions as **Settled decisions**. If the user closed early, move each remaining question to **Carried as flags**, marked **undecided**, retaining its number, question, options, and lean; empty **Current frontier** and set **Status** to Closed early with the count. Otherwise set it to Complete. Set **Approved** to pending. Make **Target design** describe the agreed outcome and its limits standalone, without presenting undecided items as decisions. Scan for contradictions, ambiguous requirements, and scope too large for one plan; correct issues or decompose the work.
 
-Ask the user to review and explicitly approve the completed artifact. Only after that approval, hand off to `$rs-plan-from-brainstorm`: the artifact is the input to a plan, not the plan itself. Do not start implementing during this command.
+Ask the user to review and explicitly approve the artifact, including any unresolved flags. Record their explicit approval and date in **Approved**; if they do not approve, leave it pending and do not hand off. Only after approval, hand it to `$rs-plan-from-brainstorm`: the artifact is the input to a plan, not the plan itself. Do not start implementing during this command.
+
+After approval, tell the user to start a new session for planning and pass it the brainstorm
+doc's path, so the plan starts from the document rather than this session's context.

@@ -100,7 +100,7 @@ or timelines.
    order on the page against it. Fix each mismatch. This step is done when every fact on the page
    has been checked.
 3. Take one readability pass over the page and fix what it shows.
-4. Give the `<title>` the plan's short name with its version, such as "Deep Forecaster Plan v2".
+4. Give the `<title>` the plan's short name with its version, such as "Example Plan v2".
 
 ## Step 5: Report
 

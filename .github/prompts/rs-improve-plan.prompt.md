@@ -116,7 +116,7 @@ For a **lightweight plan**, self-review the proposed change against the live cod
 Check its exact behavior, focused validation, and applicable guidance. Do not make the review
 passes unless a concrete discovery raises the plan's tier.
 
-For a **standard plan**, make only the `correctness-lens` pass. Work from the brainstorm or context doc this
+For a **standard plan**, make only the `rs-correctness-lens` pass. Work from the brainstorm or context doc this
 plan was built from (if named), the plan path, and the pre-flight table. Read actual source
 files and report only severity-ranked correctness, regression, error-path, or test-gap findings.
 
@@ -126,19 +126,19 @@ source files rather than trusting the plan's or the table's claims about them. U
 review, there is no diff yet — these passes review the plan's **proposed** commits and code blocks
 against the live repository, as if deciding whether to approve them before a single line is written.
 
-- **`correctness-lens`** pass. Brief: For every commit in the plan, would
+- **`rs-correctness-lens`** pass. Brief: For every commit in the plan, would
   applying it exactly as written leave the repo importable, runnable, and its tests passing? Hunt for
   proposed code that references symbols, signatures, or files that don't exist or don't match; plan
   steps that assume a state the pre-flight table says isn't there; deletions whose callers would
   survive; commits that depend on a later commit's output; error or state paths the plan's code would
   quietly handle differently than today.
-- **`framework-lens`** pass. Brief: For the frameworks, libraries, and
+- **`rs-framework-lens`** pass. Brief: For the frameworks, libraries, and
   versions actually installed in this repo right now, is the plan's approach still the current
   correct idiom? Check every API surface the plan's code blocks call, every version constraint the
   plan assumes, and whether a newer or older installed version has moved the ground since the plan
   was written. Use Context7's `resolve-library-id` and `query-docs` when authoritative current
   library documentation is needed.
-- **`guidance-compliance-lens`** pass. Brief: Read `AGENTS.md`,
+- **`rs-guidance-compliance-lens`** pass. Brief: Read `AGENTS.md`,
   `CLAUDE.md`, and `.github/copilot-instructions.md` as they exist right now. Does the plan's
   migration/rollout section correctly identify every one this repo's own rules require updating, and
   does it describe changes that are still accurate given what these files currently say? Also flag
@@ -167,7 +167,7 @@ you rewrite or add meets the bar a fresh plan of its tier must meet: exact files
 validation commands, and for a full plan, real before/after code fitted to this repo, with imports
 and both sides of any public interface it touches. Leave no placeholders such as `TBD`, "add
 appropriate handling", or "write tests".
-Any test section you rewrite or add is the `unit-tests` skill's edge-case catalogue.
+Any test section you rewrite or add is the `rs-unit-tests` skill's edge-case catalogue.
 
 The new version keeps the previous version's tier and appropriate section structure: lightweight
 plans keep scope, change steps, validation, and applicable follow-up; standard plans keep scope,

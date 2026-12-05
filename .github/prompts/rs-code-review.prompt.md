@@ -146,8 +146,7 @@ addresses.
 Before you flag a framework or library call as wrong, or recommend a different pattern in its place,
 check the current documentation through Context7: call `resolve-library-id` for the exact library and
 the version installed here, then call `query-docs` with that identifier. Read the installed version from the lockfile at
-`<headRefOid>` that pins the package (`git show <headRefOid>:<lockfile>`) — `agentic_backend/uv.lock`, `web_backend/uv.lock`, or
-`frontend/chat/package-lock.json` — rather than assuming the latest release. Record any material
+`<headRefOid>` that pins the package (`git show <headRefOid>:<lockfile>`) — identify the applicable lockfile in the target repository — rather than assuming the latest release. Record any material
 documentation result in the run log, and cite it in the finding.
 
 A comment on a pull request is public and sticks, so the check happens before anything is posted: a
@@ -188,17 +187,17 @@ in each pass, and name the pass in each finding's `lens` field.
 
 Always on for standard and full:
 
-- `correctness-lens` pass — broken call sites, deletions whose callers survive, behavior that silently
+- `rs-correctness-lens` pass — broken call sites, deletions whose callers survive, behavior that silently
   changed, error and state paths that differ from before.
-- `guidance-compliance-lens` pass — whether the change required updating `CLAUDE.md`, `AGENTS.md`, and
+- `rs-guidance-compliance-lens` pass — whether the change required updating `CLAUDE.md`, `AGENTS.md`, and
   `.github/copilot-instructions.md`, and whether those files still describe the code truthfully.
 - A `testing` pass — missing negative paths and error branches, untested
   guard clauses, boundary values, order-dependent or clock-dependent tests, real network calls in
-  tests, new public functions with no coverage, and tests that break the `unit-tests` skill's rules.
+  tests, new public functions with no coverage, and tests that break the `rs-unit-tests` skill's rules.
 
 Conditional, made only when the signal is real:
 
-- `framework-lens` pass — when the diff touches dependencies, a lockfile, or a framework API surface.
+- `rs-framework-lens` pass — when the diff touches dependencies, a lockfile, or a framework API surface.
   Check the idiom against the versions **actually installed** here, using Context7's
   `resolve-library-id` and `query-docs` when current external documentation is needed.
 - A `security` pass — when the diff touches authentication, the API
@@ -218,7 +217,7 @@ confidence-and-evidence rule from Step 2, and the Context7 rule from Step 2 for 
 turns on external framework behavior. Write one finding per line as JSON:
 
 ```json
-{"severity":"CRITICAL|INFORMATIONAL","confidence":8,"path":"agentic_backend/src/api.py","line":42,"category":"...","summary":"...","fix":"...","fingerprint":"path:line:category","lens":"..."}
+{"severity":"CRITICAL|INFORMATIONAL","confidence":8,"path":"src/example.py","line":42,"category":"...","summary":"...","fix":"...","fingerprint":"path:line:category","lens":"..."}
 ```
 
 with `NO FINDINGS` and nothing else when a pass finds nothing. If a pass cannot be completed, log the
@@ -273,7 +272,7 @@ gh api repos/{owner}/{repo}/pulls/<number>/reviews --method POST --input review.
   "event": "COMMENT",
   "body": "COPILOT: <MODEL_NAME> -> Review of #<pr> (<n>/<total> in stack mode): <X> critical, <Y> informational.\n<unanchored findings, one per line>",
   "comments": [
-    {"path": "agentic_backend/src/api.py", "line": 42, "side": "RIGHT",
+    {"path": "src/example.py", "line": 42, "side": "RIGHT",
      "body": "COPILOT: <MODEL_NAME> -> [CRITICAL, 8/10] <problem, one line>\n\nFix: <fix, one line>"}
   ]
 }

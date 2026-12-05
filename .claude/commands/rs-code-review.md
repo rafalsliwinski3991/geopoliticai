@@ -147,8 +147,7 @@ the version installed here, then call `query-docs` with that identifier (tool na
 `mcp__context7__resolve-library-id` / `mcp__context7__query-docs`, or their plugin mirrors
 `mcp__plugin_context7_context7__resolve-library-id` /
 `mcp__plugin_context7_context7__query-docs`). Read the installed version from the lockfile at
-`<headRefOid>` that pins the package (`git show <headRefOid>:<lockfile>`) — `agentic_backend/uv.lock`, `web_backend/uv.lock`, or
-`frontend/chat/package-lock.json` — rather than assuming the latest release. Record any material
+`<headRefOid>` that pins the package (`git show <headRefOid>:<lockfile>`) — identify the applicable lockfile in the target repository — rather than assuming the latest release. Record any material
 documentation result in the run log, and cite it in the finding.
 
 A comment on a pull request is public and sticks, so the check happens before anything is posted: a
@@ -189,17 +188,17 @@ to **message its findings to the lead**. An idle notification carries no output.
 
 Always on for standard and full:
 
-- `correctness-lens` — broken call sites, deletions whose callers survive, behavior that silently
+- `rs-correctness-lens` — broken call sites, deletions whose callers survive, behavior that silently
   changed, error and state paths that differ from before.
-- `guidance-compliance-lens` — whether the change required updating `CLAUDE.md`, `AGENTS.md`, and
+- `rs-guidance-compliance-lens` — whether the change required updating `CLAUDE.md`, `AGENTS.md`, and
   `.github/copilot-instructions.md`, and whether those files still describe the code truthfully.
 - A `general-purpose` teammate named `testing` — missing negative paths and error branches, untested
   guard clauses, boundary values, order-dependent or clock-dependent tests, real network calls in
-  tests, new public functions with no coverage, and tests that break the `unit-tests` skill's rules.
+  tests, new public functions with no coverage, and tests that break the `rs-unit-tests` skill's rules.
 
 Conditional, dispatched only when the signal is real:
 
-- `framework-lens` — when the diff touches dependencies, a lockfile, or a framework API surface. Tell
+- `rs-framework-lens` — when the diff touches dependencies, a lockfile, or a framework API surface. Tell
   it to check the idiom against the versions **actually installed** here, using Context7's
   `resolve-library-id` and `query-docs` when current external documentation is needed.
 - A `general-purpose` teammate named `security` — when the diff touches authentication, the API
@@ -219,7 +218,7 @@ confidence-and-evidence rule from Step 2, and the Context7 rule from Step 2 for 
 turns on external framework behavior. Require one finding per line as JSON:
 
 ```json
-{"severity":"CRITICAL|INFORMATIONAL","confidence":8,"path":"agentic_backend/src/api.py","line":42,"category":"...","summary":"...","fix":"...","fingerprint":"path:line:category","lens":"..."}
+{"severity":"CRITICAL|INFORMATIONAL","confidence":8,"path":"src/example.py","line":42,"category":"...","summary":"...","fix":"...","fingerprint":"path:line:category","lens":"..."}
 ```
 
 with `NO FINDINGS` and nothing else when a lens finds nothing. If a lens fails or times out, log the
@@ -274,7 +273,7 @@ gh api repos/{owner}/{repo}/pulls/<number>/reviews --method POST --input review.
   "event": "COMMENT",
   "body": "CC: <MODEL_NAME> -> Review of #<pr> (<n>/<total> in stack mode): <X> critical, <Y> informational.\n<unanchored findings, one per line>",
   "comments": [
-    {"path": "agentic_backend/src/api.py", "line": 42, "side": "RIGHT",
+    {"path": "src/example.py", "line": 42, "side": "RIGHT",
      "body": "CC: <MODEL_NAME> -> [CRITICAL, 8/10] <problem, one line>\n\nFix: <fix, one line>"}
   ]
 }

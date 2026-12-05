@@ -37,7 +37,8 @@ checks. Already-merged layers are skipped and said so.
 
 ## Step 2 — Collect the sources
 
-Parse each PR body's `## Source` section. Every line has one of these forms:
+Parse each PR body's `## Source` section. The `rs-pr-description` skill writes it and is the format's
+home: change these forms there and here together. Every line has one of these forms:
 
 - `- Asana: <task URL>` — the task gid is the numeric id in the URL's `/task/<gid>` segment (or its
   last numeric segment).

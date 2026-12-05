@@ -100,7 +100,7 @@ or timelines.
    order on the page against it. Fix each mismatch. This step is done when every fact on the page
    has been checked.
 3. Take the one optional look the design guidance allows, and make one pass of fixes.
-4. Publish. The `<title>` is the plan's short name with its version, such as "Deep Forecaster Plan
+4. Publish. The `<title>` is the plan's short name with its version, such as "Example Plan
    v2". Use `icon: "blueprint"` and a one-sentence `description`. Before publishing, check
    `action: "list"` for an explainer with the same title. If one exists, read it and update it by
    `url` so its link stays the same.

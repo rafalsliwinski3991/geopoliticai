@@ -101,7 +101,7 @@ Begin implementing only after the user answers. If the user does not respond, th
 Walk the plan's ordered change steps, tasks, or commits **in order**, starting where the user said.
 Work on one at a time, in the plan's order — the ordering is the plan's safety property.
 
-You implement every unit directly. The standard plan receives exactly one final `correctness-lens`
+You implement every unit directly. The standard plan receives exactly one final `rs-correctness-lens`
 pass. Before editing a unit's branch, record `BASE` (`git rev-parse HEAD`) in the ledger.
 
 ### Stacked pull-request compatibility
@@ -119,7 +119,7 @@ Keep every ordered plan unit independently reviewable and compatible with GitHub
 For every feature, bug fix, refactor, or other production behavior change in every plan tier, use
 red-green-refactor:
 
-1. Write one focused test for the behavior that is missing or must change, by the `unit-tests`
+1. Write one focused test for the behavior that is missing or must change, by the `rs-unit-tests`
    skill.
 2. Run it and confirm it fails for the expected reason, not due to a typo or broken setup.
 3. Write the smallest production change that makes it pass.
@@ -136,10 +136,14 @@ For each unit of work:
   as the plan specifies.
 2. Run the plan's focused validation and gate command (`make test`, `make lint`, whatever the plan
   names).
+  A unit whose diff adds or changes a database migration also applies the migrations and runs the
+  project's integration tests, using the commands the project's instructions name; that output
+  tail is gate evidence too.
 3. **Commit only once the validation and gate are green.** A red gate is fixed before committing, never after. Fix
    forward applies to *reviewer findings only*, never to gate failures.
-4. Append to the ledger: the commit subject, the gate command you ran, and the **tail of its real
-   output**. This is the evidence that the gate actually ran; an entry without it is treated as a
+4. Append to the ledger: the commit subject; each new test's name and its failure line from TDD step 2
+   (or the exception and its validation command); the gate command you ran; and the **tail of its
+   real output**. This is the evidence that the gate actually ran; an entry without it is treated as a
    skipped gate.
 5. For a standard plan, run Step 4 only when the pre-flight pass marked the unit `moderate` or `high`. For a
    full plan, run Step 4 after every unit. A lightweight plan does not require a per-unit audit unless
@@ -156,7 +160,8 @@ source files, and give three verdicts:
   the current code or the diff does something the plan never asked for; a `HALT` is also a `FAIL`.
 - **Quality** — `PASS` or `FAIL`. `Important`: wrong behavior, a missed requirement, a test that cannot
   fail, an assertion on a fake, or an expected value computed by the code under test. `Minor`: polish.
-- **Gate** — `PASS` only if the ledger entry holds a real gate command and output tail.
+- **Gate** — `PASS` only if the ledger entry holds a real gate command and output tail. When the
+  project has `scripts/check_conventions.py`, that script's passing output must be there too.
 
 Then:
 
@@ -176,17 +181,17 @@ After the last plan unit, review the result against the branch diff
 
 - **Lightweight plan** -- review the final diff yourself against its scope and focused validation.
   Make a lens pass only when a concrete finding escalates the work.
-- **Standard plan** -- make exactly one `correctness-lens` pass, using the correctness brief below.
+- **Standard plan** -- make exactly one `rs-correctness-lens` pass, using the correctness brief below.
 - **Full plan** -- make all three lens passes, one after another, each as a separate review pass you
   make yourself over `branch.diff`.
 
-- `correctness-lens` — broken call sites, deletions whose callers survive, behaviour that silently
+- `rs-correctness-lens` — broken call sites, deletions whose callers survive, behaviour that silently
   changed, error and state paths that differ from before.
-- `framework-lens` — is this the current correct idiom for the versions **actually installed** in
+- `rs-framework-lens` — is this the current correct idiom for the versions **actually installed** in
   this repo? Check the API surfaces the diff calls and the version constraints it assumes.
   Use Context7's `resolve-library-id` and `query-docs` when current external
   documentation is needed.
-- `guidance-compliance-lens` — did this change require updating `CLAUDE.md`, `AGENTS.md`, and
+- `rs-guidance-compliance-lens` — did this change require updating `CLAUDE.md`, `AGENTS.md`, and
   `.github/copilot-instructions.md` per this repo's own rule, and do those files still describe the
   code truthfully?
 
@@ -208,7 +213,7 @@ Then append `Final heads: <unit-01-branch> <sha>, …, <top-branch> <sha>` to th
 
 Once the plan's final review is clean, open its pull requests in the shape the checkpoint chose. The
 checkpoint answer is the authorization; ask again only when something below stops the step. A live or
-smoke gate that is still failing or open does not stop this step: list it under "Checks" in every
+smoke gate that is still failing or open does not stop this step: list it under "Evidence" in every
 description it concerns. If the answer was **none**, append `PRs: none (checkpoint)` to the ledger and go
 to Step 7. A later run on the same plan resumes here (see the resume rule above) and asks again at its
 checkpoint.
@@ -231,66 +236,30 @@ checkpoint.
      rather than repair it.
    - **One PR.** Push the top branch with `git push -u origin <top-branch>`. If a PR already heads it
      (`gh pr list --head <top-branch> --json number`), reuse that PR. Otherwise write its description
-     first (item 4), then run `gh pr create --base <base> --head <top-branch> --title "<plan title>" --body-file <file>`, adding
+     file first (item 4), then run `gh pr create --base <base> --head <top-branch> --title "<plan title>" --body-file <file>`, adding
      `--draft` for a draft. The title is the plan's own title line without its leading `# Plan:`.
-4. Load the `writing-for-people` skill. Then write each description to a file in the scratchpad and
-   apply it with `gh pr edit <number> --body-file <file>`; on a rerun this replaces the existing
-   description. Take every section from the plan, the ledger,
-   and the diff (`unit-<NN>.diff`, or `git diff <parent>..<branch>`), and never invent one. A section with
-   nothing to report is one line, such as "Audit clean.". Use these headings, in this order:
-
-   ```markdown
-   ## What this PR does
-   <two to four plain sentences: what a user or developer sees change>
-
-   ## Why
-   <the plan path and section, such as `docs/plans/<file>.md` §4.4, and the reason in one or two sentences>
-
-   ## Why this PR exists
-   <"Plan unit <NN>." Then each commit added to the unit during the run, as `<sha> <subject>`, with the
-   failed check or finding that caused it, taken from the ledger>
-
-   ## How to review it
-   1. `<path>`: <what to check there>
-   <one line per file, in the order a reviewer should read them: riskiest first, tests last>
-
-   ## What implement-plan's own review found
-   <the unit's audit verdicts and every Minor the ledger kept, or "Audit clean."; the final-review lens
-   findings on this unit's files and what was done with each>
-
-   ## Checks
-   <the focused validation and gate commands with their result; every live or smoke gate that failed or
-   is still open, from the ledger; or "All gates green.">
-
-   ## Source
-
-   - Asana: <task URL>
-   - GitHub: Closes #<n>
-   - GitHub: Refs #<n>
-   - Aikido: <issue id> <issue link>
-   ```
-
-   **A stack** gets one description per layer, built from that unit.
-
-   **One PR** gets one description for the whole plan:
-   - "Why this PR exists" says `Plan units 01–<NN> in one PR (checkpoint choice).`, followed by the
-     commits each unit added during the run.
-   - "How to review it" and "What implement-plan's own review found" are grouped by unit, in plan order.
-   - `## Source` lists every unit's sources, with every delivered issue as `Closes`.
-
-   In a stack, a GitHub issue is `Closes` on the last unit that delivers it and `Refs` on every earlier
-   one. A unit the user confirmed at the checkpoint has no source gets the single line
-   `- None (confirmed at checkpoint)`, which `rs-gh-stack-merge` lists as manual.
-
-   `rs-gh-stack-merge` parses the `## Source` lines to close the sources, so keep the heading and the
-   prefixes verbatim. End the body with the pull-request attribution line the harness supplies, if it
-   supplies one.
+4. Load the `rs-pr-description` and `rs-writing-for-people` skills. If `rs-pr-description` is not installed, stop
+   and report that it must be copied with this command; never write a body without it, because
+   `rs-gh-stack-merge` parses its `## Source` lines. Write each description by `rs-pr-description`'s
+   **stack layer** variant for a stack, or its **single PR** variant for one PR, to a file in the
+   scratchpad. Apply it with `gh pr edit <number> --body-file <file>` to a PR that exists; on a rerun
+   this replaces the existing description. Supply, per unit:
+   - what the unit does and why, from its plan section, to restate in plain words (the plan's path
+     stays out of the body);
+   - from the ledger: the commits added to the unit during the run with the failed check or finding
+     behind each, each new test's name and failure line, the gate commands and their output tails, the
+     audit verdicts and every Minor kept, and every live or smoke gate still failing or open;
+   - for a full plan, the unit report's RED evidence;
+   - the final-review lens findings on the unit's files and what was done with each;
+   - the diff (`unit-<NN>.diff`, or `git diff <parent>..<branch>`);
+   - the unit's sources from the ledger's source map, and which later units list the same GitHub issue.
+     A unit the user confirmed at the checkpoint has no source gets `- None (confirmed at checkpoint)`.
 5. Record in the ledger one `PR: <url> <sources>` line per pull request, then show each line, plus the
    final `gh stack view` for a stack.
 
-The step is done when every pull request has a body carrying every heading above and a non-empty
-`## Source` section. Never merge a PR, force-push, or rewrite commits here; `rs-gh-stack-merge` merges
-a stack.
+The step is done when every pull request has a body carrying all seven `rs-pr-description` headings and a
+non-empty `## Source` section. Never merge a PR, force-push, or rewrite commits here;
+`rs-gh-stack-merge` merges a stack.
 
 ## Step 7 — Report
 
@@ -302,6 +271,9 @@ Report on every plan. For each, report to the user: the plan path and tier, task
 found, what was fix-forwarded, any `HALT` you hit, the outstanding applicable review findings you did
 **not** act on, the PR URLs with their sources (or "no PRs opened; rerun this command to open them"), and the ledger path.
 
+End by telling the user to start a new session for the next phase, such as review or merge, and
+pass it the ledger path, so that phase starts from the ledger rather than this session's context.
+
 
 ---
 
@@ -309,6 +281,8 @@ found, what was fix-forwarded, any `HALT` you hit, the outstanding applicable re
 
 - You are the only writer; every review pass is read-only, and you apply the fixes.
 - Mark a commit done only on a gate you actually ran.
+- When the project has `scripts/check_conventions.py`, every unit's gate also runs
+  `python3 scripts/check_conventions.py`.
 - Mark a behavior change done only once the failing focused test, green validation, and applicable
   gate are recorded.
 - Where the plan and the code disagree, the code wins, and the disagreement goes in the ledger.

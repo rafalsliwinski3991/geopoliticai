@@ -9,11 +9,7 @@ __pycache__/
 .codex/plugins/
 tmp
 docs/cc_logs/
-docs/harness_logs/*
-!docs/harness_logs/TEMPLATE.md
 docs/plan-reviews/
-docs/plans/
-docs/brainstorming/
 docs/audits/
 node_modules/
 
@@ -22,5 +18,9 @@ deploy/tests/certs/
 # Claude Code worktrees
 .claude/worktrees/
 
-# Local agent settings (per machine, never committed)
+# rs-harness
+docs/brainstorming/
+docs/plans/
+docs/harness_logs/*
+!docs/harness_logs/TEMPLATE.md
 .claude/settings.local.json
