@@ -63,7 +63,7 @@ jobs:
           done
 
       # Command and skill ports are existence-checked here; bodies remain
-      # verified by hand and by the Harness Audit workflow.
+      # verified by hand.
       - name: Every Claude command and skill exists under every harness
         if: ${{ !cancelled() }}
         run: make inventory

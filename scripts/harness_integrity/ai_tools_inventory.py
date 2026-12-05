@@ -4,9 +4,8 @@ Claude Code's tree is canonical. Every command in `.claude/commands/` needs a
 port under OpenCode, Copilot, and Antigravity, and every skill in
 `.claude/skills/` needs a copy or link under all three, except the skills named
 on the command line (the Makefile's SKIP_SKILLS). Only existence is checked:
-whether a port's body still matches the original is reviewed by hand and by the
-harness audit. Agents are left out because each harness keeps a deliberately
-different set.
+whether a port's body still matches the original is reviewed by hand. Agents
+are left out because each harness keeps a deliberately different set.
 
 Run from the repository root: `make inventory`.
 """

@@ -216,7 +216,6 @@ test-sections agentic_backend/tests/unit_tests/shared/test_frames.py::test_a_pau
 test-sections agentic_backend/tests/unit_tests/test_models.py::test_a_source_defaults_to_no_author
 test-sections deploy/tests/test_vps.py::test_dump_raises_when_pg_dump_has_no_stdout_pipe
 test-sections deploy/tests/test_vps.py::test_restore_raises_when_psql_has_no_stdin_pipe
-test-sections scripts/tests/harness_audit/test_findings.py::test_prompt_names_every_kind
 test-sections scripts/tests/test_log_metrics.py::test_claude_dedupes_message_id_excludes_outside_and_includes_subagent
 test-sections scripts/tests/test_log_metrics.py::test_existing_metrics_row_kept_and_repeated_stage_gets_own_row
 test-sections scripts/tests/test_log_metrics.py::test_heading_accepts_en_dash_and_hyphen_and_rejects_no_window
