@@ -26,7 +26,10 @@ docs/harness_logs/*
 .claude/settings.local.json
 
 # Installed by rs-harness's scripts/install.py in each clone (CLAUDE.md, Layout)
-rs-*
+.claude/*/rs-*
+.opencode/*/rs-*
+.github/*/rs-*
+.agents/*/rs-*
 .rs-harness-version
 scripts/log_metrics.py
 scripts/check_conventions.py
