@@ -6,6 +6,7 @@ import pytest
 from agents.document_handler import DocumentContext, ask_document, build_graph
 from agents.document_handler.nodes.retrieve import RewrittenQuery
 from agents.document_handler.state import Chunk, build_initial_document_state
+from shared.frames import TokenFrame
 
 retrieve_module = importlib.import_module("agents.document_handler.nodes.retrieve")
 answer_module = importlib.import_module("agents.document_handler.nodes.answer")
@@ -70,33 +71,26 @@ async def test_the_search_function_reaches_the_node_through_the_context() -> Non
     assert search.embeddings == [EMBEDDING]
 
 
-def test_the_graph_runs_retrieve_then_answer() -> None:
-    """The order is the design: an answer written before retrieval would have no excerpts."""
-    # Arrange
-    expected_edges = {
-        ("__start__", "retrieve"),
-        ("retrieve", "answer"),
-        ("answer", "__end__"),
-    }
-    graph = build_graph()
-
-    # Act
-    edges = {(edge.source, edge.target) for edge in graph.get_graph().edges}
-
-    # Assert
-    assert edges == expected_edges
-
-
-def test_the_answer_node_is_named_answer_so_it_streams() -> None:
-    """The stream only forwards text from nodes in `ANSWER_NODES`; renaming silences the answer."""
+@pytest.mark.anyio
+async def test_the_document_stream_writes_each_answer_slice() -> None:
+    """Delivering each slice as a custom frame keeps the standalone and nested streams alike."""
     # Arrange
     graph = build_graph()
+    search = RecordingSearch([CHUNK])
 
     # Act
-    nodes = set(graph.get_graph().nodes)
+    tokens = [
+        event.content
+        async for event in graph.astream(
+            build_initial_document_state(QUESTION, []),
+            context=DocumentContext(search=search),
+            stream_mode="custom",
+        )
+        if isinstance(event, TokenFrame)
+    ]
 
     # Assert
-    assert "answer" in nodes
+    assert tokens == ["Fees are 5 percent ", "[terms.txt, chunk 3]."]
 
 
 @pytest.mark.anyio

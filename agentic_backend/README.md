@@ -1,6 +1,6 @@
 # GeopoliticAI
 
-This application puts an orchestrator in front of the two-node expert agent.
+This application puts an orchestrator in front of the expert workflow.
 The orchestrator routes geopolitical turns to a nested expert, report requests
 to a reporter that pauses at an outline the user approves, revises, or cancels
 by typing a reply, and other turns to its own conversational answer:
@@ -11,16 +11,28 @@ START -> supervisor -> END                     (a chat answer)
                     \-> tools -> END               (run_reporter, run_document)
 ```
 
-The expert remains independently available in LangGraph Studio. Its graph is:
+The expert remains independently available in LangGraph Studio. Its Functional API workflow is:
 
 ```text
-START -> search_and_fetch -> answer -> END
+search and fetch -> assess -> [calculate] -> stream the answer
 ```
 
 `search_and_fetch` runs three batched Brave queries, fetches up to ten
-allow-listed pages, and extracts article text with trafilatura. `answer` sends
-the retrieved text to one streamed OpenAI plain-text call. Search, extraction,
+allow-listed pages, and extracts article text with trafilatura. One structured OpenAI
+call decides whether to calculate from the evidence. If it returns code, the MCP
+sandbox executes it; only a code error allows one correction. A separate plain-text
+call streams the answer as custom token frames. Search, extraction, calculation,
 and model failures are surfaced to clients; the expert has no degraded answer.
+
+To check delivery locally, `tests/unit_tests/loadtests/test_fakes.py` records ASGI
+response bodies while a scripted model waits, proving that the first answer slice
+arrives before completion and that intermediate calculation payloads are absent.
+For a live smoke, use an authorized isolated environment: start the sandbox and
+`langgraph dev` with a temporary config that points to the unchanged `expert`
+export but does not load the repository's `.env`; supply approved credentials
+through the isolated process environment. Confirm custom tokens arrive during
+the run and the final state appears once.
+The scripted test does not prove provider schema acceptance or Studio delivery.
 
 A user can attach one PDF or UTF-8 text file to a thread with
 `POST /api/threads/{thread_id}/document?filename=` (the raw file as the body; at most 25 MB,
