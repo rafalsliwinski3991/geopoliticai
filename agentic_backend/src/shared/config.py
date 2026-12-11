@@ -29,12 +29,8 @@ REQUIRED_ENV_VARS = (
     "OPENAI_API_KEY",
     "BRAVE_SEARCH_KEY",
     "JWT_SIGNING_KEY",
-    # The forecaster's council seats (all seven, via OpenRouter) and its video
-    # reading (Gemini, called directly; brainstorm 2026Sep30 Q4, Q26, F10): a
-    # forecast without the first has no council and without the second loses
-    # `ask_video`, so the API does not start.
+    # All seven forecast council seats use OpenRouter.
     "OPENROUTER_API_KEY",
-    "GEMINI_API_KEY",
 )
 # Checked at startup, never at import: `langgraph dev` and the unit suite run
 # `build_graph()` with no checkpointer and patch `require_env` where needed,

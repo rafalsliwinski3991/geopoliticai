@@ -30,6 +30,18 @@ class AboutPageTests(TestCase):
 
 
 class PrivacyPageTests(TestCase):
+    def test_privacy_describes_legacy_video_note_retention(self) -> None:
+        """Old notes can survive the cutover, but the service no longer makes them."""
+        # Arrange
+        # Act
+        response = self.client.get("/privacy/")
+
+        # Assert
+        self.assertContains(response, "We no longer create video notes.")
+        self.assertContains(response, "30 days after they were written")
+        self.assertContains(response, "database backups that contain them are replaced")
+        self.assertNotContains(response, "Google</strong> (Gemini API) receives")
+
     def test_privacy_renders_the_controller_and_the_recipients(self) -> None:
         # Arrange
         # Act
@@ -53,9 +65,6 @@ class PrivacyPageTests(TestCase):
         self.assertContains(response, "Last updated 3 November 2026.")
         self.assertContains(response, "OpenRouter")
         self.assertContains(response, "a paid model in place of a free one")
-        self.assertContains(response, "Google")
-        self.assertContains(response, "Video notes")
-        self.assertContains(response, "30 days after they are written")
         self.assertContains(response, "uodo.gov.pl")
 
 

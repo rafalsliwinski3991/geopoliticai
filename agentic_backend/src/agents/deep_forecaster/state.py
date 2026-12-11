@@ -19,7 +19,6 @@ import logging
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
-from langgraph.store.base import BaseStore
 from langgraph.types import StreamWriter
 from typing_extensions import NotRequired, TypedDict
 
@@ -97,9 +96,6 @@ class ForecastRun:
 
     step: str = ""
     today: date = field(default_factory=_utc_today)
-    # The orchestrator's store, for `research.ask_video`'s video-notes cache;
-    # None at the root (review thread, #151).
-    store: BaseStore | None = None
 
     def enter(self, label: str, writer: StreamWriter) -> None:
         """Record the step `label` names, log it, and announce it; `label` is a progress const."""
@@ -119,11 +115,8 @@ class ResearchRun:
     """
 
     writer: StreamWriter
-    # The orchestrator's store, for `video.watch_video`'s cache; None at the root.
-    store: BaseStore | None = None
     searches: int = 0
     failed_searches: int = 0
-    videos: int = 0
     # Reads in flight: counted against `max_sources` before the fetch awaits,
     # so parallel scouts cannot overshoot the cap (plan review).
     reserved: int = 0
@@ -134,13 +127,8 @@ class ResearchRun:
     empty_searches: int = 0
     unreadable_pages: int = 0
     candidates: dict[str, Candidate] = field(default_factory=dict)
-    # Which forecaster's search returned each candidate; a video's notes are
-    # titled with it, so the record says whose page pointed at the video
-    # (review thread, #140).
+    # Which forecaster's search first returned each candidate.
     found_by: dict[str, str] = field(default_factory=dict)
-    # The question each recorded video already answered, so `ask_video` can
-    # say so instead of presenting old notes as a new question's answer (review thread, #140).
-    video_questions: dict[str, str] = field(default_factory=dict)
     sources: dict[str, Source] = field(default_factory=dict)
     # One in-flight read per URL, as the deep expert's (review thread, #129):
     # a second concurrent call waits, then finds the source recorded.

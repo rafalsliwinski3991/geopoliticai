@@ -6,7 +6,6 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
-from langgraph.store.base import BaseStore
 
 from agents.orchestrator.nodes.supervisor import supervisor
 from agents.orchestrator.state import OrchestratorContext, OrchestratorState
@@ -22,15 +21,13 @@ def _route_after_tools(state: OrchestratorState) -> str:
     return "supervisor"
 
 
-def build_graph(checkpointer: Any | None = None, store: BaseStore | None = None) -> Any:
+def build_graph(checkpointer: Any | None = None) -> Any:
     """Construct and compile the supervisor orchestrator graph.
 
-    The checkpointer and the store are arguments and are never built here.
+    The checkpointer is supplied by the caller, never built here.
     `graph.py` constructs and never runs, `make test` and `langgraph dev` must
     keep working with no database, and the hard `DATABASE_URL` requirement
-    belongs to the API lifespan, which is the only caller that passes a real
-    saver and a real store. The store reaches every tool as `runtime.store`
-    (the deep forecaster's video-notes cache).
+    belongs to the API lifespan, the only caller that passes a real saver.
 
     `handle_tool_errors=False` lets every tool failure, a malformed tool call
     included, raise to the API's error frame and its refund. The default would
@@ -52,9 +49,7 @@ def build_graph(checkpointer: Any | None = None, store: BaseStore | None = None)
         {"supervisor": "supervisor", END: END},
     )
 
-    return orchestrator.compile(
-        name="orchestrator", checkpointer=checkpointer, store=store
-    )
+    return orchestrator.compile(name="orchestrator", checkpointer=checkpointer)
 
 
 def build_runtime_config(*, thread_id: str) -> dict[str, dict[str, Any]]:

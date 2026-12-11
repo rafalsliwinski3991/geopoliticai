@@ -3,7 +3,6 @@
 from agents.deep_forecaster.consts.forecasters import (
     FORECASTER_SOURCES,
     FORECASTERS,
-    VIDEO_DOMAINS,
 )
 
 
@@ -28,9 +27,13 @@ def test_the_policy_domains_are_the_union_with_no_duplicate() -> None:
     assert len(set(union)) == len(union)
 
 
-def test_youtube_belongs_only_to_wojczal() -> None:
-    # Assert
-    assert all("youtube.com" not in f.domains for f in FORECASTERS if f.id != "wojczal")
+def test_wojczal_keeps_his_written_site_without_youtube() -> None:
+    """Retiring media should not remove access to the analyst's published writing."""
+    # Arrange
+    wojczal = next(f for f in FORECASTERS if f.id == "wojczal")
+
+    # Act + Assert
+    assert wojczal.domains == ("krzysztofwojczal.pl",)
 
 
 def test_there_are_no_deferred_domains() -> None:
@@ -41,8 +44,3 @@ def test_there_are_no_deferred_domains() -> None:
 def test_no_forecaster_is_named_masala() -> None:
     # Assert
     assert not any("Masala" in f.name for f in FORECASTERS)
-
-
-def test_video_domains_is_the_video_set() -> None:
-    # Assert
-    assert VIDEO_DOMAINS == frozenset({"youtube.com"})

@@ -11,7 +11,6 @@ def make_tool_runtime(
     state: dict[str, Any] | None = None,
     tool_call_id: str = "test_tool_call_id",
     writer: Any = None,
-    store: Any = None,
     context: Any = None,
 ) -> ToolRuntime[Any, Any]:
     """Build a ToolRuntime for testing specialist @tools."""
@@ -21,5 +20,5 @@ def make_tool_runtime(
         config={},
         stream_writer=writer or (lambda _: None),
         tool_call_id=tool_call_id,
-        store=store,
+        store=None,
     )
