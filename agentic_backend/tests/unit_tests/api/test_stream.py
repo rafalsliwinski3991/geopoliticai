@@ -853,6 +853,7 @@ async def test_a_depth_answer_with_a_calculation_charges_one_unit(
     monkeypatch.setattr(supervisor, "_build_footer_client", lambda: footer_model)
     monkeypatch.setattr(app.state, "graph", build_graph(), raising=False)
     research_cost = 1
+    expected_answer = "Hello world.\n\n---\nNext steps"
 
     # Act
     response = await client.post(
@@ -860,7 +861,11 @@ async def test_a_depth_answer_with_a_calculation_charges_one_unit(
     )
 
     # Assert
-    assert _events(response.text)[-1]["type"] == "result"
+    events = _events(response.text)
+    tokens = "".join(event["content"] for event in events if event["type"] == "token")
+    assert tokens == expected_answer
+    assert events[-1]["type"] == "result"
+    assert events[-1]["output"] == expected_answer
     assert runs == [code]
     assert quota.calls == [
         ("site", DAILY_RESEARCH_TURNS_ALL_USERS, research_cost),

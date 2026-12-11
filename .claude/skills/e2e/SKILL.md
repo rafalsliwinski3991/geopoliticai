@@ -61,8 +61,8 @@ Rules that hold in every subcommand:
    - waits as `toBeVisible({ timeout: ANSWER_TIMEOUT_MS })` and `toHaveCount(0, { timeout: ANSWER_TIMEOUT_MS })`
      with `ANSWER_TIMEOUT_MS = 150_000`; at most two such waits per turn. A forecast delivers its answer
      once, at the end, so use the forecast wait defined by the forecast spec;
-   - when the test's waits add up to more than the config's 330 s test timeout (two turns, or one deep
-     turn), call `test.setTimeout(<sum of the waits> + 30_000)` first;
+   - when the test's waits add up to more than the config's 330 s test timeout,
+     call `test.setTimeout(<sum of the waits> + 30_000)` first;
    - never `waitForLoadState('networkidle')` (Playwright marks it discouraged for tests): wait on a web
      assertion for the settled UI instead, such as the sidebar list or the quota meter;
    - one assertion per expected result, with role-and-name locators (`exact: true`); select the newest answer

@@ -2,6 +2,11 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableConfig
+from openinference.semconv.trace import SpanAttributes
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import ValidationError
 
 from agents.expert import calculation
@@ -41,6 +46,47 @@ async def test_the_decision_skips_or_requires_nonblank_code(
     else:
         assert await calculation.choose_calculation("Evidence") == code
     decide.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_the_decision_records_token_counts_without_its_code(
+    monkeypatch: pytest.MonkeyPatch, captured_spans: InMemorySpanExporter
+) -> None:
+    """Cost comparisons need provider usage without exporting executable output."""
+    # Arrange
+    code = "print(17 + 25)"
+    input_tokens, output_tokens, total_tokens = 20, 5, 25
+    model = FakeMessagesListChatModel(
+        responses=[
+            AIMessage(
+                code,
+                usage_metadata={
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "total_tokens": total_tokens,
+                },
+            )
+        ]
+    )
+
+    async def decide(
+        *args: object, config: RunnableConfig | None, **kwargs: object
+    ) -> calculation.CalculationDecision:
+        message = await model.ainvoke("Spending evidence", config=config)
+        return calculation.CalculationDecision(code=message.text)
+
+    monkeypatch.setattr(calculation, "ainvoke_structured", decide)
+
+    # Act
+    await calculation.choose_calculation("Spending evidence")
+
+    # Assert
+    (span,) = captured_spans.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes[SpanAttributes.LLM_TOKEN_COUNT_PROMPT] == input_tokens
+    assert span.attributes[SpanAttributes.LLM_TOKEN_COUNT_COMPLETION] == output_tokens
+    assert span.attributes[SpanAttributes.LLM_TOKEN_COUNT_TOTAL] == total_tokens
+    assert code not in str(span.attributes)
 
 
 @pytest.mark.anyio

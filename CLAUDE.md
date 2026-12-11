@@ -136,7 +136,7 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   on a custom span: counts, outcomes, reasons, timings, and the model that answered, so a Phoenix
   trace alone explains a run. Open each span with `shared.tracing.start_span`, which parents it on the
   current LangChain run's span (that tracer never makes its spans current) and adds `user.id`. Keep
-  the attributes on the `fetch_source`, `brave_search`, `deep_research`, `forecast_research`,
+  the attributes on the `fetch_source`, `brave_search`, `forecast_research`,
   and `evidence_positions` spans: they will decide whether to build a source corpus.
 
 ## Agents

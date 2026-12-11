@@ -38,7 +38,7 @@ from loadtests.turns import (
 )
 from services.code_sandbox import CodeRun
 from services.page_reader import _extract_page
-from shared.errors import LLMInvocationError
+from shared.errors import LLMInvocationError, SandboxUnavailableError
 
 POOL = None
 DAY = date(2026, 10, 27)
@@ -260,8 +260,14 @@ async def test_each_research_turn_charges_its_own_user_one_unit() -> None:
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     "outcome",
-    [None, "error", "timeout", "decision-error"],
-    ids=["research", "corrected-calculation", "refund", "decision-error"],
+    [None, "error", "timeout", "unavailable", "decision-error"],
+    ids=[
+        "research",
+        "corrected-calculation",
+        "refund",
+        "sandbox-unavailable",
+        "decision-error",
+    ],
 )
 async def test_research_reaches_asgi_send_before_the_model_finishes(
     monkeypatch: pytest.MonkeyPatch, outcome: str | None
@@ -350,6 +356,8 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
             ]
         elif outcome == "decision-error":
             decision.side_effect = LLMInvocationError("Decision failed")
+        elif outcome == "unavailable":
+            execute.side_effect = SandboxUnavailableError("Sandbox unavailable")
         monkeypatch.setattr(calculation, "ainvoke_structured", decision)
     monkeypatch.setattr(calculation, "run_code", execute)
     monkeypatch.setattr(answer_module, "astream_text", stream)
@@ -361,17 +369,18 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
 
     # Assert
     assert sum(db.site_used.values()) == 1
-    assert sum(db.used.values()) == (
-        0 if outcome in {"timeout", "decision-error"} else 1
+    expected_error = {"timeout": 502, "decision-error": 502, "unavailable": 503}.get(
+        outcome or ""
     )
+    assert sum(db.used.values()) == (0 if expected_error is not None else 1)
     assert [frame["label"] for frame in frames if frame.get("node") == "expert"] == (
         ["Assessing sources..."]
-        + (["Calculating..."] if outcome in {"error", "timeout"} else [])
+        + (["Calculating..."] if outcome in {"error", "timeout", "unavailable"} else [])
     )
     tokens = [str(frame["content"]) for frame in frames if frame["type"] == "token"]
-    if outcome in {"timeout", "decision-error"}:
+    if expected_error is not None:
         assert tokens == []
-        assert frames[-1]["type"] == "error" and frames[-1]["status"] == 502
+        assert frames[-1]["type"] == "error" and frames[-1]["status"] == expected_error
     else:
         assert release.is_set()
         assert tokens == [first, last, f"\n\n---\n{ANSWER_TEXT}"]

@@ -2,16 +2,18 @@
 
 import json
 import logging
-from contextlib import nullcontext
 from typing import Any, AsyncIterator
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import merge_configs
 from langgraph.constants import TAG_NOSTREAM
 from langgraph.types import StreamWriter
-from openinference.instrumentation import suppress_tracing
 
-from agents.expert.calculation import Calculation, delimit_calculation
+from agents.expert.calculation import (
+    Calculation,
+    delimit_calculation,
+    trace_private_calculation_call,
+)
 from agents.expert.config import ANSWER_LLM_SETTINGS
 from agents.expert.prompts import ANSWER_SYSTEM_PROMPT
 from agents.expert.state import PipelineState
@@ -66,16 +68,22 @@ async def answer(
         "answer: %d sources, prompt %d chars", len(state["sources"]), len(human_prompt)
     )
 
-    async def stream() -> AsyncIterator[str]:
+    async def stream(call_config: RunnableConfig) -> AsyncIterator[str]:
         async for chunk in astream_text(
             ANSWER_SYSTEM_PROMPT,
             human_prompt,
-            config=merge_configs(config, {"tags": [TAG_NOSTREAM]}),
+            config=call_config,
             settings=ANSWER_LLM_SETTINGS,
         ):
             if writer is not None:
                 writer(TokenFrame(content=chunk))
             yield chunk
 
-    with suppress_tracing() if calculation is not None else nullcontext():
-        return {"answer": await collect_text(stream())}
+    tagged_config = merge_configs(config, {"tags": [TAG_NOSTREAM]})
+    if calculation is None:
+        return {"answer": await collect_text(stream(tagged_config))}
+    with trace_private_calculation_call("answer_with_calculation", tagged_config) as (
+        _,
+        call_config,
+    ):
+        return {"answer": await collect_text(stream(call_config))}
