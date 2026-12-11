@@ -10,8 +10,8 @@ model text from nodes with those names, and this graph runs inside the
 orchestrator's `deep_forecaster` node, whose answer reaches the browser once,
 as a `notice` (guarded in `tests/unit_tests/api/test_stream.py`).
 
-Built per call by `forecast()`, as the deep expert builds its agent. Nothing
-here needs a key; one construction path keeps tests and runtime alike. There
+Built per call by `forecast()`. Nothing here needs a key; one construction
+path keeps tests and runtime alike. There
 is no checkpointer: `forecast()` also switches the parent's saver off for the
 whole tree (`capped_run.NO_CHECKPOINTER_CONFIG`), runs the graph under the
 wall cap, and maps its failures to pipeline errors.

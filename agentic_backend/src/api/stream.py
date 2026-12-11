@@ -79,8 +79,8 @@ ANSWER_PROGRESS = ProgressFrame(node="answer", label="Writing the answer...")
 # tag.
 #
 # `"tools"` must NEVER be added to this set, and neither may any node of a
-# specialist: the reporter's refusal, cancel and revision-cap paths, the deep
-# expert and the forecaster deliver their text as a `notice` from inside their
+# specialist: the reporter's refusal, cancel and revision-cap paths and the
+# forecaster deliver their text as a `notice` from inside their
 # tool, so adding their node would print it twice. No forecaster node may be
 # named `supervisor` or `write` for the same reason.
 ANSWER_NODES = frozenset({"supervisor", "write"})
@@ -90,11 +90,7 @@ ANSWER_NODES = frozenset({"supervisor", "write"})
 # re-enters `tools`), so approving or revising a pending report does not count
 # again: one report is one count, taken when it was requested, and the
 # reporter's own revision cap bounds the rounds.
-# `deep` spends DEEP_RESEARCH_TURN_COST units instead of one (brainstorm Q3),
-# and `charge_turn` looks up what each destination costs.
-RESEARCH_DESTINATIONS = frozenset(
-    {"geopolitical", "deep", "forecast", "report", "document"}
-)
+RESEARCH_DESTINATIONS = frozenset({"geopolitical", "forecast", "report", "document"})
 
 
 @dataclass(frozen=True)
@@ -276,7 +272,7 @@ async def _astream_answer(
                 continue
             # A branch that delivers the turn's answer whole instead of
             # streaming it: the reporter's refusal, cancel and revision-cap
-            # paths, and the deep expert's and the deep forecaster's finished
+            # paths and the deep forecaster's finished
             # answers. It goes out as a token, not as a frame of its own, because
             # it *is* the answer: it has to reach `parts`, the `MAX_ANSWER_CHARS`
             # accounting and `result.output` like any other.
@@ -433,7 +429,7 @@ async def run_pipeline_stream_endpoint(
                             # whole report — `progressLog` is an accumulating list that
                             # never dedupes (`frontend/index.html:359-369`). And a
                             # `notice` arrives whole — a refusal, a cancellation, or a
-                            # finished deep analysis — so nothing is left to announce
+                            # finished specialist answer — so nothing is left to announce
                             # as being written.
                             yield encode_frame(ANSWER_PROGRESS)
                         remaining = MAX_ANSWER_CHARS - consumed

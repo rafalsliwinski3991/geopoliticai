@@ -257,7 +257,7 @@ async def test_a_timed_out_run_is_killed_across_users(
 async def test_a_run_flooding_output_past_the_wall_limit_is_reported_as_a_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A server fault here would make the client fail the whole deep turn."""
+    """A server fault here would make the client fail the whole expert turn."""
     # Arrange
     shorten_wall_limit(monkeypatch)
     code = "while True: print('x' * 100000)"

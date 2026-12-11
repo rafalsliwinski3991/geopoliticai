@@ -130,8 +130,8 @@ class ResearchRun:
     # Which forecaster's search first returned each candidate.
     found_by: dict[str, str] = field(default_factory=dict)
     sources: dict[str, Source] = field(default_factory=dict)
-    # One in-flight read per URL, as the deep expert's (review thread, #129):
-    # a second concurrent call waits, then finds the source recorded.
+    # One in-flight read per URL: a second concurrent call waits, then finds
+    # the source recorded.
     read_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
     search_gate: asyncio.Semaphore = field(
         default_factory=lambda: asyncio.Semaphore(LIMITS.max_search_concurrency)

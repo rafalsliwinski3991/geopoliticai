@@ -287,7 +287,7 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
         )
         recorded = load_sources(case["sources"])
         replay = replay_sources(recorded)
-        query = f"Please research: {case['query']}"
+        query = f"Please research this in depth: {case['query']}"
         last = f"5% [communiqué]({recorded[0].url})."
 
     async def stream(system: str, prompt: str, **kwargs: object) -> AsyncIterator[str]:

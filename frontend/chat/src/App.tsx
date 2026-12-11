@@ -12,7 +12,7 @@ import { MessageView, OutlineCard } from "./components/MessageView";
 import { Sidebar } from "./components/Sidebar";
 
 const WELCOME_INTRO =
-  "I am PoliticalAgent, a geopolitical research assistant. I can run quick source-backed research, in-depth analyses, Delphi council forecasts, and structured reports from our conversation.";
+  "I am PoliticalAgent, a geopolitical research assistant. I can research questions at the level of detail you request, make Delphi council forecasts, and write structured reports from our conversation.";
 const WELCOME_POLISH_NOTE = "Możesz rozmawiać ze mną po angielsku lub po polsku.";
 
 type AuthState = "checking" | "ready" | "sign-in" | "error";

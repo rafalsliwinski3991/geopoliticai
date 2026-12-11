@@ -149,6 +149,7 @@ async def test_structured_client_setup_failure_is_a_pipeline_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Client construction failures must use the structured-call error contract."""
+
     # Arrange
     def fail(settings: LLMSettings) -> ChatOpenAI:
         raise RuntimeError("Client setup failed")

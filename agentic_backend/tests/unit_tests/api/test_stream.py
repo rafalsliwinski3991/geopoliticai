@@ -29,7 +29,6 @@ from shared import config
 from shared.config import (
     DAILY_RESEARCH_TURNS,
     DAILY_RESEARCH_TURNS_ALL_USERS,
-    DEEP_RESEARCH_TURN_COST,
     FOOTER_PREFIX,
     FORECAST_TURN_COST,
     MAX_DAILY_REFUND_UNITS,
@@ -1680,102 +1679,6 @@ async def test_a_geopolitical_turn_skips_the_headroom_read(
 
 
 @pytest.mark.anyio
-async def test_a_deep_turn_reads_the_headroom_of_its_user(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A costly turn is the one the headroom read can refuse, so it reads its user's."""
-
-    # Arrange
-    reads: list[int] = []
-
-    async def read(pool: Any, *, user_id: int) -> int:
-        reads.append(user_id)
-        return 0
-
-    monkeypatch.setattr(quota_module, "quota_used", read)
-
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination="deep")
-        yield TokenFrame(content="never")
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-        )
-
-    # Assert
-    assert response.status_code == 200
-    assert reads == [1]
-
-
-@pytest.mark.anyio
-async def test_a_deep_turn_reaches_the_browser_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The real graph: the deep answer arrives as one `notice`, never a token,
-    and the counted event carries the destination."""
-
-    # Arrange
-    # Arrange
-    import importlib
-
-    from langchain_core.messages import AIMessage
-
-    from agents.deep_expert.consts.progress import PLANNING_PROGRESS
-
-    supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
-    deep_tool_module = importlib.import_module("agents.orchestrator.tools.deep_expert")
-    graph_module = importlib.import_module("agents.orchestrator.graph")
-
-    DEEP_ANSWER = "Deep answer [a](https://reuters.com/x)."
-
-    async def fake_research(query: str, writer: Any) -> str:
-        writer(PLANNING_PROGRESS)
-        return DEEP_ANSWER
-
-    supervisor_fake = ScriptedChatModel(
-        [
-            AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "name": "run_deep_expert",
-                        "args": {"query": "q"},
-                        "id": "call-deep",
-                    }
-                ],
-            )
-        ]
-    )
-    footer_fake = ScriptedChatModel([AIMessage("1. Next steps")])
-    monkeypatch.setattr(
-        supervisor_module, "_build_supervisor_client", lambda: supervisor_fake
-    )
-    monkeypatch.setattr(supervisor_module, "_build_footer_client", lambda: footer_fake)
-    monkeypatch.setattr(deep_tool_module, "research", fake_research)
-    graph = graph_module.build_graph()
-
-    # Act
-    events = [
-        event
-        async for event in stream._astream_answer(
-            graph, build_initial_orchestrator_state("q"), "t-1"
-        )
-    ]
-    # Assert
-    assert stream._Counted(destination="deep") in events
-    assert PLANNING_PROGRESS in events
-    assert [event.text for event in events if isinstance(event, NoticeEvent)] == [
-        DEEP_ANSWER,
-        "\n\n---\n1. Next steps",
-    ]
-    assert [event for event in events if isinstance(event, TokenFrame)] == []
-
-
-@pytest.mark.anyio
 async def test_a_forecast_reaches_the_browser_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2036,19 +1939,13 @@ async def test_a_failed_free_turn_refunds_nothing(
 @pytest.mark.parametrize(
     ("kind", "destination", "cost"),
     [
-        ("headroom", "deep", DEEP_RESEARCH_TURN_COST),
         ("headroom", "forecast", FORECAST_TURN_COST),
-        ("site ceiling", "deep", DEEP_RESEARCH_TURN_COST),
         ("site ceiling", "forecast", FORECAST_TURN_COST),
-        ("lost race", "deep", DEEP_RESEARCH_TURN_COST),
         ("lost race", "forecast", FORECAST_TURN_COST),
     ],
     ids=[
-        "headroom deep",
         "headroom forecast",
-        "site ceiling deep",
         "site ceiling forecast",
-        "lost race deep",
         "lost race forecast",
     ],
 )

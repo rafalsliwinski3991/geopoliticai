@@ -49,7 +49,6 @@ QUERY_ARGS = ("query", "question", "topic")
 
 TOOL_DESTINATION_MAP: dict[str, Destination] = {
     "run_expert": "geopolitical",
-    "run_deep_expert": "deep",
     "run_deep_forecaster": "forecast",
     "run_reporter": "report",
     "run_document": "document",

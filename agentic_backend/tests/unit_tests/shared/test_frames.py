@@ -1,7 +1,6 @@
 import pytest
 from pydantic import ValidationError
 
-from agents.deep_expert.consts import progress as deep_expert_progress
 from agents.deep_forecaster.consts import progress as deep_forecaster_progress
 from agents.orchestrator.consts.progress import SEARCH_PROGRESS
 from agents.reporter.consts.progress import OUTLINE_PROGRESS, REPORT_PROGRESS
@@ -160,41 +159,6 @@ def test_an_unknown_node_event_is_refused() -> None:
             'data: {"type": "progress", "node": "write", '
             '"label": "Writing the report..."}\n\n',
             id="reporter write",
-        ),
-        pytest.param(
-            deep_expert_progress.PLANNING_PROGRESS,
-            'data: {"type": "progress", "node": "deep_expert", '
-            '"label": "Planning the research..."}\n\n',
-            id="deep expert planning",
-        ),
-        pytest.param(
-            ProgressFrame(
-                node=deep_expert_progress.PROGRESS_NODE,
-                label=deep_expert_progress.SEARCH_PROGRESS_LABEL.format(used=1, cap=8),
-            ),
-            'data: {"type": "progress", "node": "deep_expert", '
-            '"label": "Searching sources (1 of 8)..."}\n\n',
-            id="deep expert search",
-        ),
-        pytest.param(
-            ProgressFrame(
-                node=deep_expert_progress.PROGRESS_NODE,
-                label=deep_expert_progress.READ_PROGRESS_LABEL.format(count=3),
-            ),
-            'data: {"type": "progress", "node": "deep_expert", '
-            '"label": "Reading sources (3 so far)..."}\n\n',
-            id="deep expert read",
-        ),
-        pytest.param(
-            ProgressFrame(
-                node=deep_expert_progress.PROGRESS_NODE,
-                label=deep_expert_progress.REVISION_PROGRESS_LABEL.format(
-                    round=1, cap=2
-                ),
-            ),
-            'data: {"type": "progress", "node": "deep_expert", '
-            '"label": "Revising the analysis (1 of 2)..."}\n\n',
-            id="deep expert revision",
         ),
         pytest.param(
             ProgressFrame(

@@ -12,7 +12,6 @@ from api.quota import Charge, charge_turn, refund_turn
 from shared.config import (
     DAILY_RESEARCH_TURNS,
     DAILY_RESEARCH_TURNS_ALL_USERS,
-    DEEP_RESEARCH_TURN_COST,
     FORECAST_TURN_COST,
     MAX_DAILY_REFUND_UNITS,
 )
@@ -101,8 +100,10 @@ async def test_a_research_turn_charges_the_site_then_the_user(
 
 
 @pytest.mark.anyio
-async def test_a_deep_turn_spends_the_deep_cost(quota: RecordingQuota) -> None:
-    """A deep analysis costs DEEP_RESEARCH_TURN_COST units from both counters."""
+async def test_a_historic_deep_destination_falls_back_to_one_unit(
+    quota: RecordingQuota,
+) -> None:
+    """The retained history label no longer activates a costly live route."""
 
     # Arrange
     # Act
@@ -110,8 +111,8 @@ async def test_a_deep_turn_spends_the_deep_cost(quota: RecordingQuota) -> None:
 
     # Assert
     assert quota.calls == [
-        ("site", DAILY_RESEARCH_TURNS_ALL_USERS, DEEP_RESEARCH_TURN_COST),
-        ("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, DEEP_RESEARCH_TURN_COST),
+        ("site", DAILY_RESEARCH_TURNS_ALL_USERS, 1),
+        ("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, 1),
     ]
 
 
@@ -131,20 +132,19 @@ async def test_a_forecast_spends_the_forecast_cost(quota: RecordingQuota) -> Non
 
 
 @pytest.mark.anyio
-async def test_a_costly_turn_without_headroom_touches_no_counter(
+async def test_a_forecast_without_headroom_touches_no_counter(
     quota: RecordingQuota,
 ) -> None:
-    """The advisory headroom read refuses a deep turn that cannot fit, before the
-    site is charged, so a refused retry spends nothing from the site's ceiling."""
+    """A refused forecast spends nothing from the site's ceiling."""
 
     # Arrange
-    quota.used = DAILY_RESEARCH_TURNS - DEEP_RESEARCH_TURN_COST + 1
+    quota.used = DAILY_RESEARCH_TURNS - FORECAST_TURN_COST + 1
 
     # Act + Assert
     with pytest.raises(QuotaExceededError) as refused:
-        await charge_turn(POOL, user_id=1, destination="deep")
+        await charge_turn(POOL, user_id=1, destination="forecast")
     assert str(refused.value) == (
-        "A deep analysis needs 10 research turns; you have 9 left today."
+        "A forecast needs 20 research turns; you have 19 left today."
     )
     assert quota.calls == []
 
@@ -154,17 +154,12 @@ async def test_a_costly_turn_without_headroom_touches_no_counter(
     ("destination", "used", "refusal"),
     [
         (
-            "deep",
-            DAILY_RESEARCH_TURNS - 9,
-            "A deep analysis needs 10 research turns; you have 9 left today.",
-        ),
-        (
             "forecast",
             DAILY_RESEARCH_TURNS - 19,
             "A forecast needs 20 research turns; you have 19 left today.",
         ),
     ],
-    ids=["deep", "forecast"],
+    ids=["forecast"],
 )
 async def test_a_costly_refusal_names_its_own_cost(
     quota: RecordingQuota, destination: str, used: int, refusal: str
@@ -188,15 +183,15 @@ async def test_a_costly_turn_exactly_at_the_headroom_is_charged(
     """The boundary `left == cost` is affordable: only `left < cost` is refused."""
 
     # Arrange
-    quota.used = DAILY_RESEARCH_TURNS - DEEP_RESEARCH_TURN_COST
+    quota.used = DAILY_RESEARCH_TURNS - FORECAST_TURN_COST
 
     # Act
-    await charge_turn(POOL, user_id=1, destination="deep")
+    await charge_turn(POOL, user_id=1, destination="forecast")
 
     # Assert
     assert quota.calls == [
-        ("site", DAILY_RESEARCH_TURNS_ALL_USERS, DEEP_RESEARCH_TURN_COST),
-        ("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, DEEP_RESEARCH_TURN_COST),
+        ("site", DAILY_RESEARCH_TURNS_ALL_USERS, FORECAST_TURN_COST),
+        ("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, FORECAST_TURN_COST),
     ]
 
 

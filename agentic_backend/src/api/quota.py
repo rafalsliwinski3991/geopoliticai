@@ -28,7 +28,6 @@ from db.web.sql import (
 from shared.config import (
     DAILY_RESEARCH_TURNS,
     DAILY_RESEARCH_TURNS_ALL_USERS,
-    DEEP_RESEARCH_TURN_COST,
     FORECAST_TURN_COST,
     MAX_DAILY_REFUND_UNITS,
 )
@@ -38,13 +37,9 @@ logger = logging.getLogger(__name__)
 
 # The research destinations that spend more than one unit, each with the
 # refusal the advisory headroom read gives a caller who cannot afford it
-# (brainstorm 2026Sep28 Q3; 2026Sep30 Q22). Every other research destination
+# (brainstorm 2026Sep30 Q22). Every other research destination
 # spends one unit, and `ONE_UNIT`'s empty refusal is never shown.
 COSTLY_DESTINATIONS: dict[str, tuple[int, str]] = {
-    "deep": (
-        DEEP_RESEARCH_TURN_COST,
-        "A deep analysis needs {cost} research turns; you have {left} left today.",
-    ),
     "forecast": (
         FORECAST_TURN_COST,
         "A forecast needs {cost} research turns; you have {left} left today.",
