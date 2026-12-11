@@ -36,7 +36,7 @@ from db.web.sql import (
     MAX_THREAD_ID_LENGTH,
     THREAD_ID_PATTERN,
     claim_thread,
-    owns_thread,
+    find_owned_thread_created_at,
     title_from,
 )
 from models import OutlinePause
@@ -333,8 +333,7 @@ async def run_pipeline_stream_endpoint(
     bind_log_context(thread_id=payload.thread_id, user_id=identity.user_id)
     bind_trace_user(identity.user_id)
     enforce_rate_limit(request, identity)
-    # No checkpoint read happens here: see `_turn_input`. The rate limit stays
-    # pre-stream because it is the one failure that must not commit a 200.
+    # No checkpoint read happens here: see `_turn_input`.
     pool: AsyncConnectionPool[AsyncConnection[DictRow]] = request.app.state.pool
     graph = request.app.state.graph
     # A resume can never be a thread's first turn: it belongs to a report the
@@ -349,19 +348,25 @@ async def run_pipeline_stream_endpoint(
     # nothing — stranding a pending report forever. `increment_quota` in the
     # counted branch below is the sole authority, refusing a research turn as
     # a mid-stream 429 error frame.
-    if payload.resume is not None:
-        owned = await owns_thread(
-            pool, thread_id=payload.thread_id, user_id=identity.user_id
-        )
-    else:
-        owned = await claim_thread(
-            pool,
-            thread_id=payload.thread_id,
-            user_id=identity.user_id,
-            title=title_from(payload.query) if payload.query else "",
-        )
-    if not owned:
+    thread_id, user_id = payload.thread_id, identity.user_id
+    cutoff = getattr(request.app.state, "thread_write_cutoff", None)
+    if payload.resume is None and not await claim_thread(
+        pool,
+        thread_id=thread_id,
+        user_id=user_id,
+        title=title_from(payload.query or ""),
+    ):
         raise HTTPException(status_code=403, detail="That conversation is not yours.")
+    if payload.resume is not None or cutoff is not None:
+        created_at = await find_owned_thread_created_at(
+            pool, thread_id=thread_id, user_id=user_id
+        )
+        if created_at is None:
+            raise HTTPException(
+                status_code=403, detail="That conversation is not yours."
+            )
+        if cutoff is not None and created_at < cutoff:
+            raise HTTPException(status_code=410, detail="This action is unavailable.")
 
     async def _generate() -> AsyncGenerator[str, None]:
         parts: list[str] = []

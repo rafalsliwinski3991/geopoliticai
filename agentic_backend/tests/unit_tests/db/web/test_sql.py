@@ -10,6 +10,7 @@ from db.web import sql
 from db.web.sql import (
     ThreadRow,
     claim_thread,
+    find_owned_thread_created_at,
     is_staff,
     list_threads,
     owns_thread,
@@ -129,6 +130,29 @@ async def test_owns_thread_reads_the_owner_without_upserting(
     _fake_pool.conn.scripted_rows = {sql.SELECT_THREAD_OWNER: [{"user_id": 7}]}
     assert await owns_thread(pool(_fake_pool), thread_id="t1", user_id=7)
     assert [statement for statement, _ in seen] == [sql.SELECT_THREAD_OWNER]
+
+
+@pytest.mark.anyio
+async def test_only_the_owner_can_read_the_creation_time(
+    _fake_pool: _FakePool, seen: list[tuple[str, dict[str, Any]]]
+) -> None:
+    """The timestamp lookup is owner-scoped so an old row never reveals its age."""
+    # Arrange
+    created_at = dt.fromisoformat("2026-12-11T16:00:00Z")
+    _fake_pool.conn.scripted_rows = {
+        sql.SELECT_OWNED_THREAD_CREATED_AT: [{"created_at": created_at}]
+    }
+
+    # Act
+    found = await find_owned_thread_created_at(
+        pool(_fake_pool), thread_id="t1", user_id=7
+    )
+
+    # Assert
+    assert found == created_at
+    assert seen == [
+        (sql.SELECT_OWNED_THREAD_CREATED_AT, {"thread_id": "t1", "user_id": 7})
+    ]
 
 
 @pytest.mark.anyio

@@ -1,6 +1,6 @@
 import asyncio
 import os
-from datetime import date
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
@@ -136,6 +136,21 @@ async def test_another_users_thread_is_not_claimed() -> None:
 
     # Assert
     assert claimed is False
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("user_id", [1, 2], ids=["owner", "foreign user"])
+async def test_only_the_owner_can_read_the_creation_time(user_id: int) -> None:
+    """The fake preserves the same cutoff input and ownership rule as Postgres."""
+    # Arrange
+    created_at = datetime(2026, 12, 11, 12, tzinfo=UTC)
+    db = InMemoryWebDb(owners={"t": (1, "First", created_at)})
+
+    # Act
+    found = await db.find_owned_thread_created_at(POOL, thread_id="t", user_id=user_id)
+
+    # Assert
+    assert found == (created_at if user_id == 1 else None)
 
 
 def test_leaving_the_fake_backend_restores_the_real_graph() -> None:
