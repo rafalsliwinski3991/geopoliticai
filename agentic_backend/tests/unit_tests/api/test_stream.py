@@ -781,6 +781,93 @@ def test_search_progress_no_longer_lives_in_api() -> None:
     assert not hasattr(stream, "SEARCH_PROGRESS")
 
 
+def _patch_expert_evidence_and_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib
+
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    from models import Candidate, Source
+
+    search_module = importlib.import_module("agents.expert.nodes.search_and_fetch")
+    llm_module = importlib.import_module("services.llm")
+
+    async def candidates(query: str, policy: Any) -> list[Candidate]:
+        return [Candidate("title", "https://reuters.com/x", "reuters.com")]
+
+    async def sources(items: list[Candidate], policy: Any) -> list[Source]:
+        return [Source("title", "https://reuters.com/x", "The values are 17 and 25.")]
+
+    monkeypatch.setattr(search_module, "search_allowlisted", candidates)
+    monkeypatch.setattr(search_module, "fetch_sources", sources)
+    monkeypatch.setattr(
+        llm_module,
+        "_build_client",
+        lambda settings: FakeListChatModel(responses=["Hello world."]),
+    )
+
+
+@pytest.mark.anyio
+async def test_a_depth_answer_with_a_calculation_charges_one_unit(
+    monkeypatch: pytest.MonkeyPatch,
+    client: httpx.AsyncClient,
+    quota: RecordingQuota,
+) -> None:
+    """Calculating is part of the ordinary expert turn, not a second paid turn."""
+    # Arrange
+    import importlib
+
+    from agents.expert.calculation import CalculationDecision
+    from services.code_sandbox import CodeRun
+
+    calculation = importlib.import_module("agents.expert.calculation")
+    supervisor = importlib.import_module("agents.orchestrator.nodes.supervisor")
+    query = "Give me an in-depth analysis of the spending totals."
+    code = "print(17 + 25)"
+    runs: list[str] = []
+
+    async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
+        return CalculationDecision(code=code)
+
+    async def run(code: str) -> CodeRun:
+        runs.append(code)
+        return CodeRun("ok", "42", "", 0, False, 1)
+
+    expert = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "run_expert",
+                "args": {"query": query, "search_query": "spending totals"},
+                "id": "depth-answer",
+            }
+        ],
+    )
+    _patch_expert_evidence_and_answer(monkeypatch)
+    supervisor_model = ScriptedChatModel([expert])
+    footer_model = ScriptedChatModel([AIMessage("Next steps")])
+    monkeypatch.setattr(calculation, "ainvoke_structured", decide)
+    monkeypatch.setattr(calculation, "run_code", run)
+    monkeypatch.setattr(
+        supervisor, "_build_supervisor_client", lambda: supervisor_model
+    )
+    monkeypatch.setattr(supervisor, "_build_footer_client", lambda: footer_model)
+    monkeypatch.setattr(app.state, "graph", build_graph(), raising=False)
+    research_cost = 1
+
+    # Act
+    response = await client.post(
+        "/api/run_pipeline/stream", json={"query": query, "thread_id": "t-1"}
+    )
+
+    # Assert
+    assert _events(response.text)[-1]["type"] == "result"
+    assert runs == [code]
+    assert quota.calls == [
+        ("site", DAILY_RESEARCH_TURNS_ALL_USERS, research_cost),
+        ("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, research_cost),
+    ]
+
+
 @pytest.mark.parametrize(
     ("destination", "expected"),
     [("geopolitical", "Hello world."), ("other", "Hello world."), ("report", "")],
@@ -805,25 +892,13 @@ async def test_astream_answer_streams_the_answer_of_either_branch(
     # Arrange
     import importlib
 
-    from langchain_core.language_models.fake_chat_models import FakeListChatModel
-    from langchain_core.messages import AIMessage
-
     from agents.expert.calculation import CalculationDecision
     from agents.reporter.state import OutlineDraft
-    from models import Candidate, Source
 
-    search_module = importlib.import_module("agents.expert.nodes.search_and_fetch")
     calculation_module = importlib.import_module("agents.expert.calculation")
     supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
     outline_module = importlib.import_module("agents.reporter.nodes.outline")
-    llm_module = importlib.import_module("services.llm")
     graph_module = importlib.import_module("agents.orchestrator.graph")
-
-    async def candidates(query: str, policy: Any) -> list[Candidate]:
-        return [Candidate("title", "https://reuters.com/x", "reuters.com")]
-
-    async def sources(items: list[Candidate], policy: Any) -> list[Source]:
-        return [Source("title", "https://reuters.com/x", "body")]
 
     async def draft(*args: Any, **kwargs: Any) -> OutlineDraft:
         return OutlineDraft(sections=["Section one"], notice="")
@@ -831,15 +906,9 @@ async def test_astream_answer_streams_the_answer_of_either_branch(
     async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
         return CalculationDecision(code=None)
 
-    monkeypatch.setattr(search_module, "search_allowlisted", candidates)
-    monkeypatch.setattr(search_module, "fetch_sources", sources)
+    _patch_expert_evidence_and_answer(monkeypatch)
     monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
     monkeypatch.setattr(outline_module, "ainvoke_structured", draft)
-    monkeypatch.setattr(
-        llm_module,
-        "_build_client",
-        lambda settings: FakeListChatModel(responses=["Hello world."]),
-    )
 
     calls = {
         "geopolitical": {
