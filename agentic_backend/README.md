@@ -11,10 +11,10 @@ START -> supervisor -> END                     (a chat answer)
                     \-> tools -> END               (run_reporter, run_document)
 ```
 
-The expert remains independently available in LangGraph Studio. Its Functional API workflow is:
+The expert remains independently available in LangGraph Studio. Its StateGraph workflow is:
 
 ```text
-search and fetch -> assess -> [calculate] -> stream the answer
+START -> search_and_fetch -> assess -> [calculate ->] answer -> END
 ```
 
 `search_and_fetch` runs three batched Brave queries, fetches up to ten
@@ -23,6 +23,10 @@ call decides whether to calculate from the evidence. If it returns code, the MCP
 sandbox executes it; only a code error allows one correction. A separate plain-text
 call streams the answer as custom token frames. Search, extraction, calculation,
 and model failures are surfaced to clients; the expert has no degraded answer.
+
+In Phoenix, each graph node has a span with its model calls nested inside it.
+Those calls show prompts and replies, including generated code and sandbox
+output. Neither is sent to the browser or stored in a checkpoint.
 
 To check delivery locally, `tests/unit_tests/loadtests/test_fakes.py` records ASGI
 response bodies while a scripted model waits, proving that the first answer slice
@@ -43,6 +47,7 @@ into chunks of at most 800 tokens, embedded with `text-embedding-3-small`, and s
 tool: it rewrites the question, takes the six nearest chunks (twenty, in reading order, for a question about the whole document), and streams an answer cited by page, `[p. 7]` (`[s. 7]` in Polish), or
 `[excerpt N]` for a text file or a document stored before pages were recorded. A document question costs one quota unit and uploading is free, limited
 to 10 uploads an hour per user and 5 documents per user. The `document_handler_fixed` eval covers it.
+The `retrieve` and `answer` StateGraph nodes and their model calls appear separately in Phoenix.
 
 Agent-specific code lives under `src/agents/`; shared retrieval and LLM
 boundaries are in `src/services/web_search.py`, `src/services/page_reader.py` and `src/services/llm.py`. The API accepts exactly

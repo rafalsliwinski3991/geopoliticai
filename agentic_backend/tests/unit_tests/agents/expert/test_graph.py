@@ -1,13 +1,29 @@
 import importlib
+from collections.abc import Sequence
 from typing import Any, AsyncIterator
 
 import pytest
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import BaseMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
+from pydantic import BaseModel
 
 from agents.expert import ask_expert
-from agents.expert.calculation import CalculationDecision
-from agents.expert.state import build_initial_pipeline_state
+from agents.expert.calculation import CalculationDecision, CalculationRequest
+from agents.expert.state import PipelineState, build_initial_pipeline_state
 from models import Candidate, Source
-from shared.errors import LLMInvocationError, NoSourcesError
+from services.code_sandbox import CodeRun
+from shared.errors import (
+    CalculationFailedError,
+    LLMInvocationError,
+    NoSourcesError,
+    SandboxUnavailableError,
+)
 from shared.frames import TokenFrame
 
 expert = importlib.import_module("agents.expert")
@@ -16,6 +32,14 @@ retrieve_module = importlib.import_module("agents.expert.nodes.search_and_fetch"
 calculation_module = importlib.import_module("agents.expert.calculation")
 llm_module = importlib.import_module("services.llm")
 
+QUESTION = "What is 2 + 3?"
+CODE = "print(2 + 3)"
+CORRECTED_CODE = "print(5)"
+NO_CODE = "null"
+SANDBOX_OK = CodeRun("ok", "5", "", 0, False, 1)
+SANDBOX_CODE_ERROR = CodeRun("error", "", "NameError: x", 1, False, 1)
+SANDBOX_TIMEOUT = CodeRun("timeout", "", "", None, False, 10_000)
+
 
 @pytest.fixture(autouse=True)
 def skip_calculation(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -23,6 +47,84 @@ def skip_calculation(monkeypatch: pytest.MonkeyPatch) -> None:
         return CalculationDecision(code=None)
 
     monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
+
+
+class ScriptedExpert:
+    """One expert run's models and sandbox, scripted.
+
+    Each model is a named fake, so its span is found by name. The sandbox returns
+    or raises its outcomes in order and raises `IndexError` once they run out.
+    """
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        decision: str,
+        runs: Sequence[CodeRun | Exception] = (),
+    ) -> None:
+        self.decision_model = FakeListChatModel(
+            name="decision_model", responses=[decision]
+        )
+        self.correction_model = FakeListChatModel(
+            name="correction_model", responses=[CORRECTED_CODE]
+        )
+        self.answer_model = FakeListChatModel(
+            name="answer_model", responses=["It is 5."]
+        )
+        self.runs = list(runs)
+        monkeypatch.setattr(retrieve_module, "search_allowlisted", self.search)
+        monkeypatch.setattr(retrieve_module, "fetch_sources", self.fetch)
+        monkeypatch.setattr(calculation_module, "ainvoke_structured", self.structured)
+        monkeypatch.setattr(calculation_module, "run_code", self.run_code)
+        monkeypatch.setattr(
+            llm_module, "_build_client", lambda settings: self.answer_model
+        )
+
+    async def search(self, query: str, policy: Any) -> list[Candidate]:
+        return [Candidate("title", "https://reuters.com/x", "reuters.com")]
+
+    async def fetch(self, items: list[Candidate], policy: Any) -> list[Source]:
+        return [Source("title", "https://reuters.com/x", "2 and 3")]
+
+    async def structured(
+        self,
+        system_prompt: str,
+        messages: list[BaseMessage],
+        schema: type[BaseModel],
+        *,
+        config: RunnableConfig | None = None,
+        settings: Any = None,
+    ) -> BaseModel:
+        if schema is CalculationDecision:
+            reply = await self.decision_model.ainvoke(messages, config=config)
+            return CalculationDecision(
+                code=None if reply.text == NO_CODE else reply.text
+            )
+        reply = await self.correction_model.ainvoke(messages, config=config)
+        return CalculationRequest(code=reply.text)
+
+    async def run_code(self, code: str) -> CodeRun:
+        outcome = self.runs.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def parent_names(spans: Sequence[ReadableSpan]) -> dict[str, str | None]:
+    """Map each span's name to its parent's name."""
+    names = {span.context.span_id: span.name for span in spans if span.context}
+    return {
+        span.name: names.get(span.parent.span_id) if span.parent else None
+        for span in spans
+    }
+
+
+def step_names(spans: Sequence[ReadableSpan]) -> list[str]:
+    """The workflow's steps in the order they started."""
+    parents = parent_names(spans)
+    steps = [span for span in spans if parents[span.name] == "run_expert_workflow"]
+    return [span.name for span in sorted(steps, key=lambda span: span.start_time or 0)]
 
 
 def test_build_graph_returns_the_studio_export() -> None:
@@ -133,6 +235,165 @@ async def test_execution_propagates_llm_failure_after_partial_tokens(
     # Already-produced chunks are yielded before the exception surfaces, so no
     # partial output is lost.
     assert "partial" in texts
+
+
+@pytest.mark.anyio
+async def test_phoenix_shows_each_model_call_under_the_step_that_made_it(
+    monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
+) -> None:
+    """A Phoenix trace alone must explain a run. The decision and the calculated
+    answer were once hidden, and a model call outside its step cannot be told apart."""
+    # Arrange
+    ScriptedExpert(monkeypatch, decision=CODE, runs=[SANDBOX_OK])
+
+    # Act
+    await ask_expert(QUESTION)
+
+    # Assert
+    parents = parent_names(phoenix_spans.get_finished_spans())
+    assert {
+        name: parents.get(name)
+        for name in (
+            "search_and_fetch",
+            "assess",
+            "assess_calculation",
+            "decision_model",
+            "calculate",
+            "run_calculation",
+            "answer",
+            "answer_model",
+        )
+    } == {
+        "search_and_fetch": "run_expert_workflow",
+        "assess": "run_expert_workflow",
+        "assess_calculation": "assess",
+        "decision_model": "assess",
+        "calculate": "run_expert_workflow",
+        "run_calculation": "calculate",
+        "answer": "run_expert_workflow",
+        "answer_model": "answer",
+    }
+
+
+@pytest.mark.anyio
+async def test_a_skipped_calculation_leaves_no_calculate_step(
+    monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
+) -> None:
+    """The trace shows the path the run took; a calculate step on a run that
+    never reached the sandbox would misreport it."""
+    # Arrange
+    ScriptedExpert(monkeypatch, decision=NO_CODE)
+
+    # Act
+    await ask_expert(QUESTION)
+
+    # Assert
+    assert step_names(phoenix_spans.get_finished_spans()) == [
+        "search_and_fetch",
+        "assess",
+        "answer",
+    ]
+
+
+@pytest.mark.anyio
+async def test_the_correction_call_appears_under_the_calculate_step(
+    monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
+) -> None:
+    """After a code error the trace must show the call that rewrote the code,
+    where the failed run happened, not beside the first decision."""
+    # Arrange
+    ScriptedExpert(monkeypatch, decision=CODE, runs=[SANDBOX_CODE_ERROR, SANDBOX_OK])
+
+    # Act
+    await ask_expert(QUESTION)
+
+    # Assert
+    assert parent_names(phoenix_spans.get_finished_spans())["correction_model"] == (
+        "calculate"
+    )
+
+
+@pytest.mark.anyio
+async def test_expert_keeps_calculation_state_out_of_parent_checkpoints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The expert never pauses, so it need not persist generated code or sandbox results."""
+    # Arrange
+    ScriptedExpert(monkeypatch, decision=CODE, runs=[SANDBOX_OK])
+    saver = InMemorySaver()
+    config: RunnableConfig = {"configurable": {"thread_id": "expert-calculation"}}
+
+    async def research(state: PipelineState) -> dict[str, str]:
+        result = await ask_expert(state["query"])
+        return {"answer": result["answer"]}
+
+    builder: StateGraph[PipelineState, None, PipelineState, PipelineState] = StateGraph(
+        PipelineState
+    )
+    parent = (
+        builder.add_node("research", research)
+        .add_edge(START, "research")
+        .add_edge("research", END)
+        .compile(checkpointer=saver)
+    )
+
+    # Act
+    await parent.ainvoke(build_initial_pipeline_state(QUESTION), config=config)
+
+    # Assert
+    namespaces = {
+        saved.config["configurable"]["checkpoint_ns"]
+        async for saved in saver.alist(config)
+    }
+    assert namespaces == {""}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("decision", "runs", "error", "failed_span", "failed_step"),
+    [
+        (" ", [], LLMInvocationError, "assess_calculation", "assess"),
+        (
+            CODE,
+            [SANDBOX_TIMEOUT],
+            CalculationFailedError,
+            "run_calculation",
+            "calculate",
+        ),
+        (
+            CODE,
+            [SandboxUnavailableError("down")],
+            SandboxUnavailableError,
+            "run_calculation",
+            "calculate",
+        ),
+    ],
+    ids=["blank decision", "terminal sandbox job", "sandbox unavailable"],
+)
+async def test_a_failed_step_marks_its_own_spans_as_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    phoenix_spans: InMemorySpanExporter,
+    decision: str,
+    runs: list[CodeRun | Exception],
+    error: type[Exception],
+    failed_span: str,
+    failed_step: str,
+) -> None:
+    """Phoenix's error view must point at the step that failed; the answer
+    step must not start after it."""
+    # Arrange
+    ScriptedExpert(monkeypatch, decision=decision, runs=runs)
+
+    # Act + Assert
+    with pytest.raises(error):
+        await ask_expert(QUESTION)
+    spans = phoenix_spans.get_finished_spans()
+    statuses = {span.name: span.status.status_code for span in spans}
+    assert {failed_span: statuses[failed_span], failed_step: statuses[failed_step]} == {
+        failed_span: StatusCode.ERROR,
+        failed_step: StatusCode.ERROR,
+    }
+    assert "answer" not in statuses
 
 
 class RecordingGraph:

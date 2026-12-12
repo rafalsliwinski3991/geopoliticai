@@ -4,20 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from time import perf_counter
-from typing import Any
 
-from langchain_core.callbacks import BaseCallbackHandler
-from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.outputs import ChatGeneration, LLMResult
+from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_core.runnables.config import merge_configs
-from openinference.instrumentation import suppress_tracing
-from openinference.semconv.trace import SpanAttributes
-from opentelemetry.trace import Span
 from pydantic import BaseModel, ConfigDict
 
 from agents.expert.config import ANSWER_LLM_SETTINGS
@@ -59,44 +50,6 @@ class Calculation:
     result: CodeRun
 
 
-class _TokenUsage(BaseCallbackHandler):
-    def __init__(self, span: Span) -> None:
-        self.span = span
-
-    def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
-        for generations in response.generations:
-            for generation in generations:
-                if isinstance(generation, ChatGeneration) and isinstance(
-                    generation.message, AIMessage
-                ):
-                    usage = generation.message.usage_metadata
-                    if usage is not None:
-                        self.span.set_attributes(
-                            {
-                                SpanAttributes.LLM_TOKEN_COUNT_PROMPT: usage[
-                                    "input_tokens"
-                                ],
-                                SpanAttributes.LLM_TOKEN_COUNT_COMPLETION: usage[
-                                    "output_tokens"
-                                ],
-                                SpanAttributes.LLM_TOKEN_COUNT_TOTAL: usage[
-                                    "total_tokens"
-                                ],
-                            }
-                        )
-                        return
-
-
-@contextmanager
-def trace_private_calculation_call(
-    name: str, config: RunnableConfig | None
-) -> Iterator[tuple[Span, RunnableConfig]]:
-    """Keep usage and timing, but don't export prompts, outputs, or exceptions."""
-    with start_span(name, record_exception=False) as span, suppress_tracing():
-        span.set_attribute(SpanAttributes.LLM_MODEL_NAME, ANSWER_LLM_SETTINGS.model)
-        yield span, merge_configs(config, {"callbacks": [_TokenUsage(span)]})
-
-
 def delimit_calculation(tag: str, **fields: str | bool) -> str:
     """Encode untrusted strings without allowing them to close the wrapper."""
     data = json.dumps(fields, ensure_ascii=False).replace("<", "\\u003c")
@@ -113,17 +66,14 @@ async def choose_calculation(
     prompt: str, *, config: RunnableConfig | None = None
 ) -> str | None:
     """Return useful nonblank code or skip the sandbox."""
-    with trace_private_calculation_call("assess_calculation", config) as (
-        span,
-        call_config,
-    ):
+    with start_span("assess_calculation") as span:
         span.set_attribute("calculation.model", ANSWER_LLM_SETTINGS.model)
         try:
             decision = await ainvoke_structured(
                 CALCULATION_DECISION_PROMPT,
                 [HumanMessage(prompt)],
                 CalculationDecision,
-                config=call_config,
+                config=config,
                 settings=ANSWER_LLM_SETTINGS,
             )
             code = None if decision.code is None else _validate_code(decision.code)
@@ -138,7 +88,7 @@ async def run_calculation(
     code: str, prompt: str, *, config: RunnableConfig | None = None
 ) -> Calculation:
     """Run code and allow one correction only for a job's code error."""
-    with start_span("run_calculation", record_exception=False) as span:
+    with start_span("run_calculation") as span:
         started = perf_counter()
         span.set_attribute("calculation.model", ANSWER_LLM_SETTINGS.model)
         outcome = "failed"
@@ -149,27 +99,23 @@ async def run_calculation(
             if result.outcome == "error":
                 reason = "correction"
                 span.set_attribute("calculation.retry_reason", "code_error")
-                with trace_private_calculation_call("correct_calculation", config) as (
-                    _,
-                    call_config,
-                ):
-                    correction = await ainvoke_structured(
-                        CALCULATION_CORRECTION_PROMPT,
-                        [
-                            HumanMessage(prompt),
-                            HumanMessage(
-                                delimit_calculation(
-                                    "failed_calculation",
-                                    code=code,
-                                    stderr=result.stderr,
-                                    truncated=result.truncated,
-                                )
-                            ),
-                        ],
-                        CalculationRequest,
-                        config=call_config,
-                        settings=ANSWER_LLM_SETTINGS,
-                    )
+                correction = await ainvoke_structured(
+                    CALCULATION_CORRECTION_PROMPT,
+                    [
+                        HumanMessage(prompt),
+                        HumanMessage(
+                            delimit_calculation(
+                                "failed_calculation",
+                                code=code,
+                                stderr=result.stderr,
+                                truncated=result.truncated,
+                            )
+                        ),
+                    ],
+                    CalculationRequest,
+                    config=config,
+                    settings=ANSWER_LLM_SETTINGS,
+                )
                 code = _validate_code(correction.code)
                 attempts += 1
                 reason = "sandbox_job"

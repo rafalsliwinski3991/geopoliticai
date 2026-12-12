@@ -79,8 +79,8 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
 ```text
 orchestrator     START -> supervisor -> tools | END (a chat answer);  tools -> supervisor -> END
                  tools -> END (on run_reporter or run_document)
-expert           entrypoint: search_and_fetch -> assess -> [calculate] -> stream answer
-document_handler entrypoint: retrieve -> stream answer
+expert           START -> search_and_fetch -> assess -> [calculate ->] answer -> END
+document_handler START -> retrieve -> answer -> END
 reporter         START -> outline -> gate | END;  gate -> outline | write | END;  write -> END
 deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council_round_2
                       -> tally -> write_analysis -> verify -> END
@@ -142,9 +142,12 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
 ## Agents
 
 - Each agent lives in `agentic_backend/src/agents/<name>/`: fixed editorial data in `consts/`,
-  prompts in `prompts.py`, tuning in its config dataclasses (`LIMITS`, the `*_LLM_SETTINGS`). Nodes
-  return partial state dicts without mutating state. Each `graph.py` has one verb-named entry
-  function the orchestrator's tool calls (`ask_expert`, `research`, `forecast`, `report`).
+  prompts in `prompts.py`, tuning in its config dataclasses (`LIMITS`, the `*_LLM_SETTINGS`).
+  Put node implementations in `nodes/<node_name>.py`; they return partial state dicts without
+  mutating state. `graph.py` wires them and exposes the entry the orchestrator's tool calls
+  (`ask_expert`, `research`, `forecast`, `report`).
+- Expert and document handler do not inherit the orchestrator's checkpointer: neither pauses,
+  and intermediate code, sandbox output, and document excerpts stay out of child checkpoints.
 - The orchestrator coordinates specialists via modular tools (`agents/orchestrator/tools/`) executed
   in a `ToolNode(ALL_TOOLS, handle_tool_errors=False)` that update the `expert_synthesis` and `forecast_data`
   channels on `OrchestratorState`, so a failing tool raises to the API's error frame.
