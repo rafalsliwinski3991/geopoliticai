@@ -19,6 +19,7 @@ from shared.config import (
     bind_log_context,
     get_trace_endpoint,
     init_environment,
+    read_thread_write_cutoff,
 )
 
 NOISY_LOGGERS = ("httpx", "httpcore", "openai", "urllib3")
@@ -46,6 +47,58 @@ def test_trace_endpoint_is_none_when_phoenix_is_unset(
     endpoint = get_trace_endpoint()
     # Assert
     assert endpoint is None
+
+
+def test_the_cutoff_is_a_fixed_utc_instant(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A UTC offset pins an operator value to one instant without host-local drift."""
+    # Arrange
+    monkeypatch.setenv("THREAD_WRITE_CUTOFF", "2026-12-11T18:30:45+01:00")
+
+    # Act
+    cutoff = read_thread_write_cutoff()
+
+    # Assert
+    assert cutoff is not None
+    assert cutoff.isoformat() == "2026-12-11T17:30:45+00:00"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["", "   ", None],
+    ids=["empty", "blank", "missing"],
+)
+def test_an_unset_cutoff_disables_the_gate(
+    monkeypatch: pytest.MonkeyPatch, raw: str | None
+) -> None:
+    """Missing local configuration keeps development and tests ungated."""
+    # Arrange
+    if raw is None:
+        monkeypatch.delenv("THREAD_WRITE_CUTOFF", raising=False)
+    else:
+        monkeypatch.setenv("THREAD_WRITE_CUTOFF", raw)
+
+    # Act
+    cutoff = read_thread_write_cutoff()
+
+    # Assert
+    assert cutoff is None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["2026-12-11T18:30:45", "not-a-timestamp", "2026-02-30T18:30:45+01:00"],
+    ids=["naive", "malformed", "invalid-date"],
+)
+def test_an_invalid_cutoff_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    """Malformed cutoff configuration fails before a database pool can open."""
+    # Arrange
+    monkeypatch.setenv("THREAD_WRITE_CUTOFF", raw)
+
+    # Act + Assert
+    with pytest.raises(ValueError, match="THREAD_WRITE_CUTOFF"):
+        read_thread_write_cutoff()
 
 
 def test_default_llm_settings_values() -> None:

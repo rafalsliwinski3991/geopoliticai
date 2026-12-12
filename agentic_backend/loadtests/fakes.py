@@ -224,9 +224,20 @@ class InMemoryWebDb:
 
     async def owns_thread(self, pool: Any, *, thread_id: str, user_id: int) -> bool:
         """Report whether this thread exists and belongs to this user."""
+        return (
+            await self.find_owned_thread_created_at(
+                pool, thread_id=thread_id, user_id=user_id
+            )
+            is not None
+        )
+
+    async def find_owned_thread_created_at(
+        self, pool: Any, *, thread_id: str, user_id: int
+    ) -> datetime | None:
+        """Return the thread timestamp only for the owner."""
         await asyncio.sleep(self.delay)
         owner = self.owners.get(thread_id)
-        return owner is not None and owner[0] == user_id
+        return owner[2] if owner is not None and owner[0] == user_id else None
 
     async def list_threads(self, pool: Any, *, user_id: int) -> list[ThreadRow]:
         """Return this user's threads, newest first."""
@@ -331,7 +342,7 @@ def fake_backend(profile: LatencyProfile) -> Iterator[InMemoryWebDb]:
         )
         for module, name in (
             (stream, "claim_thread"),
-            (stream, "owns_thread"),
+            (stream, "find_owned_thread_created_at"),
             (routes, "owns_thread"),
             (routes, "list_threads"),
             (routes, "quota_used"),

@@ -201,6 +201,29 @@ Then: `pg_dump` to `/srv/backups/pre-<sha>-<UTC>.sql.gz`, Django `migrate` +
 `https://politicalagent.eu/api/health` and records the release (`releases.log`,
 `current`). The last five releases and their snapshots are kept.
 
+### Conversation workflow cutover
+
+Before deploying the workflow cutover, suspend ordinary write traffic without
+blocking health probes and drain or cancel admitted streams. Select the cutoff
+from the production database clock after the last admitted write. Set
+`THREAD_WRITE_CUTOFF` to that fixed UTC instant (for example,
+`2026-12-11T17:30:45Z`) in the API's Compose environment. Blank disables the
+gate for local development; never run the cutover release in production with
+the gate off.
+
+Let the normal deploy take its snapshot. Before reopening writes, confirm the
+API startup log shows the recorded instant and the database clock is at or
+after it. With an authorized smoke account, verify that old history remains
+readable, old queries and report approvals are refused, and a new report can
+pause and resume. Threads created exactly at the boundary can run turns.
+Keep the same cutoff on restarts; do not resume reports cancelled during the
+cutover.
+
+To roll back, use the dispatch-only rollback with the previous image and its
+matching database snapshot; post-snapshot writes can be lost. Clearing the
+cutoff on the new image is not a rollback. When rolling forward again, agree
+and record a new boundary before admitting writes.
+
 ### One-time VPS bootstrap (manual, in this order)
 
 1. Install Docker Engine (28.0 or newer, see "Code sandbox") and the Compose plugin

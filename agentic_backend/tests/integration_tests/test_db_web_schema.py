@@ -48,6 +48,7 @@ if not os.getenv("DATABASE_URL"):
 # `test_every_statement_is_covered`.
 NO_MATCH_PROBES: tuple[tuple[str, dict[str, Any]], ...] = (
     (sql.SELECT_THREAD_OWNER, {"thread_id": "drift-probe"}),
+    (sql.SELECT_OWNED_THREAD_CREATED_AT, {"thread_id": "drift-probe", "user_id": 0}),
     (sql.SELECT_THREADS, {"user_id": 0}),
     (sql.SELECT_QUOTA_USED, {"user_id": 0, "day": date(1970, 1, 1)}),
     (sql.SELECT_IS_STAFF, {"user_id": 0}),

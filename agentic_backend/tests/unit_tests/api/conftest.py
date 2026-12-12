@@ -42,6 +42,7 @@ def client() -> httpx.AsyncClient:
     rate_limit._upload_store.clear()
     quota_module._refunded_units.clear()
     app.state.pool = None  # every test patches the threads helpers it needs
+    app.state.thread_write_cutoff = None
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
@@ -68,7 +69,11 @@ def _owned_thread_with_quota_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
         return True
 
     monkeypatch.setattr(routes, "owns_thread", own)
-    monkeypatch.setattr(stream, "owns_thread", own)
+
+    async def created_at(*args: Any, **kwargs: Any) -> datetime:
+        return datetime(2026, 12, 11, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(stream, "find_owned_thread_created_at", created_at)
 
     async def no_document(*args: Any, **kwargs: Any) -> None:
         return None

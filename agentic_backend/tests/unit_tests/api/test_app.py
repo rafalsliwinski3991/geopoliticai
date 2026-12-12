@@ -32,6 +32,26 @@ async def test_lifespan_requires_database_url(
         pool.assert_not_called()
 
 
+@pytest.mark.anyio
+async def test_an_invalid_cutoff_stops_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A misconfigured archive boundary must fail closed before opening Postgres."""
+    # Arrange
+    monkeypatch.setattr(app_module, "init_environment", lambda: None)
+    monkeypatch.setattr(app_module, "init_tracing", lambda: None)
+    monkeypatch.setattr(app_module, "require_env", lambda: None)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://unused/unused")
+    monkeypatch.setenv("THREAD_WRITE_CUTOFF", "2026-12-11T18:30:45")
+
+    # Act + Assert
+    with patch("api.app.AsyncConnectionPool") as pool:
+        with pytest.raises(ValueError, match="THREAD_WRITE_CUTOFF"):
+            async with app_module.lifespan(app):
+                pass
+        pool.assert_not_called()
+
+
 class _FakeCursor:
     """One scripted row for one execute call."""
 
