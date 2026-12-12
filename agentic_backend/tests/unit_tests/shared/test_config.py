@@ -243,7 +243,37 @@ def test_the_daily_refund_cap_is_one_forecast() -> None:
     assert MAX_DAILY_REFUND_UNITS == FORECAST_TURN_COST
 
 
-def test_the_api_requires_the_council_and_video_keys() -> None:
-    from shared.config import REQUIRED_ENV_VARS
+def test_the_api_accepts_council_access_without_a_native_gemini_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Google council seat uses OpenRouter just like the other vendors."""
+    # Arrange
+    from shared.config import require_env
 
-    assert {"OPENROUTER_API_KEY", "GEMINI_API_KEY"} <= set(REQUIRED_ENV_VARS)
+    for key in (
+        "OPENAI_API_KEY",
+        "BRAVE_SEARCH_KEY",
+        "JWT_SIGNING_KEY",
+        "OPENROUTER_API_KEY",
+    ):
+        monkeypatch.setenv(key, "test")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    # Act + Assert
+    assert require_env() is None
+
+
+def test_the_api_requires_openrouter_for_the_council(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without OpenRouter, none of the seven seats can vote."""
+    # Arrange
+    from shared.config import require_env
+
+    for key in ("OPENAI_API_KEY", "BRAVE_SEARCH_KEY", "JWT_SIGNING_KEY"):
+        monkeypatch.setenv(key, "test")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+    # Act + Assert
+    with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
+        require_env()

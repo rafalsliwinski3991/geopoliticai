@@ -18,28 +18,18 @@ deep_forecaster_tool_module = importlib.import_module(
 )
 
 
-class FakeStore:
-    """Fake BaseStore for testing runtime store forwarding."""
-
-    def __init__(self) -> None:
-        self.accessed = True
-
-
 @pytest.mark.anyio
-async def test_run_deep_forecaster_passes_store_emits_notice_and_updates_forecast_data(
+async def test_the_forecast_emits_a_notice_without_the_notes_store(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Delphi forecasting requires runtime.store for its video cache; the tool must forward
-    the store, emit the verdict notice, and record the question and summary in forecast_data.
-    """
+    """The tool needs only the question to announce and save the forecast."""
     # Arrange
     emitted_events: list[dict[str, Any]] = []
-    forecast_calls: list[tuple[str, Any]] = []
+    forecast_calls: list[str] = []
     forecast_verdict = "70% probability of accession by 2028."
-    fake_store = FakeStore()
 
-    async def fake_forecast(question: str, store: Any) -> str:
-        forecast_calls.append((question, store))
+    async def fake_forecast(question: str) -> str:
+        forecast_calls.append(question)
         return forecast_verdict
 
     monkeypatch.setattr(deep_forecaster_tool_module, "forecast", fake_forecast)
@@ -54,7 +44,6 @@ async def test_run_deep_forecaster_passes_store_emits_notice_and_updates_forecas
         state=initial_state,
         tool_call_id="call_forecaster_789",
         writer=emitted_events.append,
-        store=fake_store,
     )
 
     # Act
@@ -67,7 +56,7 @@ async def test_run_deep_forecaster_passes_store_emits_notice_and_updates_forecas
     )
 
     # Assert
-    assert forecast_calls == [("Will country join alliance?", fake_store)]
+    assert forecast_calls == ["Will country join alliance?"]
     assert emitted_events == [{"type": "notice", "text": forecast_verdict}]
 
     update = command.update
@@ -95,7 +84,7 @@ async def test_run_deep_forecaster_handles_empty_initial_state(
     # Arrange
     forecast_verdict = "50% probability."
 
-    async def fake_forecast(question: str, store: Any) -> str:
+    async def fake_forecast(question: str) -> str:
         return forecast_verdict
 
     monkeypatch.setattr(deep_forecaster_tool_module, "forecast", fake_forecast)
@@ -125,7 +114,7 @@ async def test_run_deep_forecaster_lets_a_pipeline_error_propagate(
     """A failed forecast must reach the API's error frame, not become a tool result."""
 
     # Arrange
-    async def failing_forecast(question: str, store: Any) -> str:
+    async def failing_forecast(question: str) -> str:
         raise LLMInvocationError("Model call failed.")
 
     monkeypatch.setattr(deep_forecaster_tool_module, "forecast", failing_forecast)
@@ -146,7 +135,7 @@ async def test_run_deep_forecaster_refuses_an_asked_with_that_is_not_a_forecast_
     # Arrange
     forecast_calls: list[str] = []
 
-    async def fake_forecast(question: str, store: Any) -> str:
+    async def fake_forecast(question: str) -> str:
         forecast_calls.append(question)
         return "unused"
 

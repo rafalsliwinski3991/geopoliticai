@@ -20,7 +20,6 @@ dependencies = [
     { name = "arize-phoenix-otel" },
     { name = "deepagents" },
     { name = "fastapi" },
-    { name = "google-genai" },
     { name = "httpx" },
     { name = "langchain" },
     { name = "langchain-core" },
@@ -30,7 +29,6 @@ dependencies = [
     { name = "langgraph-checkpoint-postgres" },
     { name = "openai" },
     { name = "openinference-instrumentation" },
-    { name = "openinference-instrumentation-google-genai" },
     { name = "openinference-instrumentation-langchain" },
     { name = "openinference-semantic-conventions" },
     { name = "opentelemetry-api" },
@@ -69,7 +67,6 @@ requires-dist = [
     { name = "arize-phoenix-otel", specifier = ">=0.17,<1.0" },
     { name = "deepagents", specifier = ">=0.7.19,<0.8" },
     { name = "fastapi", specifier = ">=0.141.1,<1.0" },
-    { name = "google-genai", specifier = ">=2.25,<3" },
     { name = "httpx", specifier = ">=0.27,<1.0" },
     { name = "langchain", specifier = ">=1.4.2,<2.0" },
     { name = "langchain-core", specifier = ">=1.2.22,<2.0" },
@@ -80,7 +77,6 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.11.1" },
     { name = "openai", specifier = ">=1.40,<2.0" },
     { name = "openinference-instrumentation", specifier = ">=0.1.59,<0.2" },
-    { name = "openinference-instrumentation-google-genai", specifier = ">=1.4.8,<2" },
     { name = "openinference-instrumentation-langchain", specifier = ">=0.1,<1.0" },
     { name = "openinference-semantic-conventions", specifier = ">=0.1.39,<0.2" },
     { name = "opentelemetry-api", specifier = ">=1.29,<2.0" },
@@ -2526,23 +2522,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/31/71/3c4d73b3fc3eee1870bc245bfcd85768a8eb8c996d456ea3f44889595bf7/openinference_instrumentation-0.1.66.tar.gz", hash = "sha256:e0b01776fd5b1699ce720f6241bd8bc77286c0a7aa7a19f8f13ddd6ffe725c07", size = 44000, upload-time = "2026-09-24T03:52:46.106Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7e/7d/98aab8f8428c747cc9369f261713e5f21a93910acc22f65be5e30e4b42e9/openinference_instrumentation-0.1.66-py3-none-any.whl", hash = "sha256:6d01a0f62aaf83c771c84bb919bf49f36ec6eee074552c61cc5c311899467326", size = 51738, upload-time = "2026-09-24T03:52:44.522Z" },
-]
-
-[[package]]
-name = "openinference-instrumentation-google-genai"
-version = "1.4.8"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "openinference-instrumentation" },
-    { name = "openinference-semantic-conventions" },
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-instrumentation" },
-    { name = "opentelemetry-semantic-conventions" },
-    { name = "wrapt" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/7d/85/a718d57ee5f0d06b860733338df6126e56a69b17e22ea5f0ccf899811d68/openinference_instrumentation_google_genai-1.4.8.tar.gz", hash = "sha256:b4d9854173fb3848dfece5455267be8901da3cc41e0d1805621feab01b74de2d", size = 155337, upload-time = "2026-09-29T18:16:56.494Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ef/dc/0c380b9e63c586d57f0a124d04fa8273d53e0b6d642ae1404c3bef0dcccc/openinference_instrumentation_google_genai-1.4.8-py3-none-any.whl", hash = "sha256:c855392c293c4f8a6aa3e02e1c4522e3c996e660e1d9835526969291297f16fe", size = 38643, upload-time = "2026-09-29T18:16:55.053Z" },
 ]
 
 [[package]]

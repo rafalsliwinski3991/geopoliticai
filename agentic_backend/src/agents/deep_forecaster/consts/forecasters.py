@@ -16,9 +16,6 @@ from dataclasses import dataclass
 
 from models import SourcePolicy
 
-# Pages here are videos, read by `ask_video`, never by `read_sources`.
-VIDEO_DOMAINS: frozenset[str] = frozenset({"youtube.com"})
-
 
 @dataclass(frozen=True)
 class Forecaster:
@@ -40,7 +37,7 @@ FORECASTERS: tuple[Forecaster, ...] = (
         "structural realism and Atlanticism; long-range forecasts of conflicts "
         "involving Poland, Russia, NATO, the United States and China",
         "Polish",
-        ("krzysztofwojczal.pl", "youtube.com"),
+        ("krzysztofwojczal.pl",),
     ),
     Forecaster(
         "salonius_pasternak",

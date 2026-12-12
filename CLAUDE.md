@@ -128,8 +128,8 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   (only `models.Source` today), and a new field on it needs a default. A field change is a rollback
   hazard a database snapshot does not cover: the previous image's `Source(**fields)` raises on the
   unknown field, and JsonPlusSerializer silently reads back `None` in place of each `Source`.
-- The store holds only `ask_video`'s video-notes cache, expiring after `api.app.STORE_TTL`; the
-  forecaster reaches it through the orchestrator tool's `runtime.store`.
+- The API keeps the store's `api.app.STORE_TTL` sweeper for legacy video notes. No graph receives
+  the store. See README, "Conversation workflow cutover", for the removal condition.
 - `build_graph()` works without a checkpointer (tests, Studio), and `api/auth.py` reads
   `JWT_SIGNING_KEY` at call time. API startup requires `shared.config.REQUIRED_ENV_VARS` and `DATABASE_URL`.
 - Record every decision agent code makes (a retry, a drop, a cap reached, a verdict) as attributes
@@ -137,7 +137,7 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   trace alone explains a run. Open each span with `shared.tracing.start_span`, which parents it on the
   current LangChain run's span (that tracer never makes its spans current) and adds `user.id`. Keep
   the attributes on the `fetch_source`, `brave_search`, `deep_research`, `forecast_research`,
-  `evidence_positions`, and `watch_video` spans: they will decide whether to build a source corpus.
+  and `evidence_positions` spans: they will decide whether to build a source corpus.
 
 ## Agents
 
@@ -171,7 +171,7 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   outage is an error. `capped_run.NO_CHECKPOINTER_CONFIG` sets
   LangGraph's private `__pregel_checkpointer` key: re-check it on every langgraph upgrade.
 - Deep forecaster: a fixed workflow with one backward edge. Only `research` is autonomous (a
-  deepagents lead and scouts over the forecasters' sites, plus `ask_video`), and it returns what
+  deepagents lead and scouts over written sources on the forecasters' sites), and it returns what
   the scouts' tools recorded, never the lead's text. The council, one paid model per vendor through
   OpenRouter, reads only the passages the drafter points at and votes in two Delphi rounds; in
   round 1 a member whose answer cannot be counted is asked once more with the problem named, and

@@ -181,10 +181,9 @@ async def test_lifespan_checks_the_migration_before_the_checkpointer_setup(
     async def assert_schema(pool_arg: Any) -> None:
         calls.append("assert_schema")
 
-    def build_graph(checkpointer: Any, store: Any = None) -> Any:
+    def build_graph(checkpointer: Any) -> Any:
         calls.append("graph")
         received["checkpointer"] = checkpointer
-        received["store"] = store
         return object()
 
     monkeypatch.setattr(app_module, "AsyncConnectionPool", lambda *a, **k: pool)
@@ -225,7 +224,7 @@ async def test_lifespan_checks_the_migration_before_the_checkpointer_setup(
         assert calls.index("store_setup") < calls.index("assert_schema")
         assert calls.index("assert_schema") < calls.index("sweeper_start")
         assert calls.index("sweeper_start") < calls.index("graph")
-        assert received["store"] is not None
+        assert received["checkpointer"] is not None
         assert store_ttls == [app_module.STORE_TTL]
         assert serdes == [app_module.CHECKPOINT_SERDE]
     assert "sweeper_stop" in calls
@@ -355,7 +354,7 @@ async def test_the_lifespan_serves_the_checkpointer_graph_and_restores_the_defau
     )
     monkeypatch.setattr(app_module, "_assert_agentic_schema", _no_schema_check)
     monkeypatch.setattr(
-        app_module, "build_graph", lambda checkpointer, store: checkpointer_graph
+        app_module, "build_graph", lambda checkpointer: checkpointer_graph
     )
     graph_before = app.state.graph
 

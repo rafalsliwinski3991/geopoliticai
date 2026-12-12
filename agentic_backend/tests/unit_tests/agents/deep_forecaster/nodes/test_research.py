@@ -49,9 +49,7 @@ FORECASTER_IDS = [
 
 
 def _runtime(events: list[object]) -> SimpleNamespace:
-    return SimpleNamespace(
-        context=ForecastRun(), stream_writer=events.append, store=None
-    )
+    return SimpleNamespace(context=ForecastRun(), stream_writer=events.append)
 
 
 class _FakeAgent:
@@ -329,7 +327,6 @@ async def test_build_research_agent_wires_the_recorded_shape(
     scout = subagents[0]
     assert scout["name"] == "scout"
     assert sorted(t.name for t in scout["tools"]) == [
-        "ask_video",
         "read_sources",
         "search_forecaster",
     ]
@@ -751,36 +748,6 @@ async def test_the_lead_profile_leaves_the_deep_experts_helper_in_place(
             _HARNESS_PROFILES[key] = previous
 
 
-@pytest.mark.anyio
-async def test_research_hands_the_runtime_store_to_its_tools(
-    monkeypatch: pytest.MonkeyPatch, events: list[object]
-) -> None:
-    # Arrange
-    sentinel: object = object()
-    holder: dict[str, ResearchRun] = {}
-    runtime = SimpleNamespace(
-        context=ForecastRun(), stream_writer=events.append, store=sentinel
-    )
-
-    def factory(run: ResearchRun) -> Any:
-        holder["run"] = run
-
-        class _SourceAgent:
-            async def ainvoke(self, agent_input: Any, *, config: Any = None) -> Any:
-                run.sources["https://a.example/1"] = Source(
-                    "A", "https://a.example/1", "One."
-                )
-                return {"messages": []}
-
-        return _SourceAgent()
-
-    _patch_agent(monkeypatch, factory)
-    # Act
-    await research_module.research({"question": "q"}, runtime)
-    # Assert
-    assert holder["run"].store is sentinel
-
-
 def _span_by_name(captured: InMemorySpanExporter, name: str) -> ReadableSpan:
     matches = [
         span
@@ -851,7 +818,6 @@ async def test_research_span_records_the_search_budget_reached(
     def exhaust_the_budget(run: ResearchRun) -> None:
         run.searches = research_module.LIMITS.max_searches
         run.failed_searches = 2
-        run.videos = 1
         for index in range(3):
             run.sources[f"https://a.example/{index}"] = Source(
                 "t", f"https://a.example/{index}", "text " * 100
@@ -868,7 +834,6 @@ async def test_research_span_records_the_search_budget_reached(
     assert attributes["research.search_budget_hit"] is True
     assert attributes["research.source_budget_hit"] is False
     assert attributes["research.failed_searches"] == 2
-    assert attributes["research.videos_used"] == 1
     assert attributes["research.sources_read"] == 3
 
 

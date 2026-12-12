@@ -3,8 +3,8 @@
 An English- and Polish-language geopolitical research assistant built on LangGraph, live at
 [politicalagent.eu](https://politicalagent.eu). Its sourced answers (expert,
 deep expert, and forecast) read only pages it fetched from fixed lists: named
-publications and institutes, or, for a forecast, twelve forecasters' own sites
-and one forecaster's public YouTube videos.
+publications and institutes, or, for a forecast, written sources from twelve
+forecasters' own sites.
 
 ## What it is
 
@@ -22,7 +22,7 @@ An explicit request for depth goes to the deep expert, a `deepagents` agent
 that plans, searches, and revises its draft against a rubric. An explicit
 request for a forecast goes to the deep forecaster, a fixed workflow that reads
 twelve forecasters' own writing and has a council of seven models from
-different vendors vote on dated claims in two Delphi rounds. Report requests
+different vendors vote through OpenRouter on dated claims in two Delphi rounds. Report requests
 pause at an outline the user approves, revises, or cancels by typing a reply;
 the static frontend distinguishes the finished report, giving it Download .md
 and Copy actions.
@@ -47,13 +47,13 @@ both fields are normalized and capped at 2,000 characters. The frontend keeps
 the thread id in `localStorage` across reloads and its **New chat** control
 mints a new thread.
 
-The API requires `OPENAI_API_KEY`, `BRAVE_SEARCH_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `DATABASE_URL`, and `JWT_SIGNING_KEY`.
+The API requires `OPENAI_API_KEY`, `BRAVE_SEARCH_KEY`, `OPENROUTER_API_KEY`, `DATABASE_URL`, and `JWT_SIGNING_KEY`.
 Compose derives `DATABASE_URL` from `POSTGRES_PASSWORD`, gives Postgres a
 `pg_isready` healthcheck, and starts the backend only after Postgres is healthy.
 The app declares `psycopg[binary]` directly for the checkpointer; no system
 `libpq` installation is required. There is no `prompt_logs` persistence path or
-`database.py` module: Postgres is used for LangGraph checkpoints and,
-through LangGraph's store, the deep forecaster's cached video notes.
+`database.py` module. Postgres holds the LangGraph checkpoints. The API still
+runs the store's expiry sweeper for previously written video notes.
 
 The stream caps emitted answers at 50,000 characters, but `_generate` continues
 draining an over-limit upstream stream before emitting the capped result so the
@@ -174,7 +174,7 @@ from that dump.
 **Operator-side spend caps (not code, and not optional):** configure hard
 spend caps in the OpenAI and Brave dashboards, a credit limit on the
 production OpenRouter key (it pays for the forecaster's seven council
-seats), and a budget alert on a billed Gemini project, before going live —
+seats) before going live —
 they are the only control that still holds when the application-layer quota
 (`DAILY_RESEARCH_TURNS` and its site-wide ceiling) is wrong. Keep the
 OpenRouter balance positive: a negative balance returns 402, which would
@@ -223,6 +223,12 @@ To roll back, use the dispatch-only rollback with the previous image and its
 matching database snapshot; post-snapshot writes can be lost. Clearing the
 cutoff on the new image is not a rollback. When rolling forward again, agree
 and record a new boundary before admitting writes.
+
+Keep the retired video credential available to the rollback baseline until
+the rollback window closes. Once the baseline can no longer write video
+notes, wait at least the store TTL and one successful sweep and verify no
+live notes remain before removing the sweeper. Database backups keep their
+existing retention policy.
 
 ### One-time VPS bootstrap (manual, in this order)
 
@@ -346,7 +352,7 @@ In GitHub Actions, dispatch the `E2E` workflow by hand before a deploy; nothing 
 stack from the dispatched commit with a throwaway `.env` and a random test password, runs the suite, and
 uploads the `playwright-report` artifact (report, traces and screenshots, kept 14 days) even when red;
 download it from the run's page. It needs the `BRAVE_SEARCH_KEY` secret in the `dev` environment, next to
-the OpenAI, OpenRouter and Gemini keys. It tests the dev configuration (`docker-compose.override.yml`), not
+the OpenAI and OpenRouter keys. It tests the dev configuration (`docker-compose.override.yml`), not
 the release images, production nginx or production cookie settings.
 
 ### Evals
@@ -356,7 +362,7 @@ inputs written in advance, a few minutes), `live` (Brave and today's pages, up t
 or `all`. To run only some evals, fill `evals` with their names, comma-separated and without
 spaces (`expert_fixed,deep_expert_live`); it overrides `type`. It reports to the production Phoenix at
 `https://politicalagent.eu/phoenix/`; each run's datasets and experiments appear there, and each
-experiment's traces sit in that experiment's own project. Besides the OpenAI, OpenRouter, Gemini and
+experiment's traces sit in that experiment's own project. Besides the OpenAI, OpenRouter and
 Brave keys it needs two secrets in the `dev` environment: `PHOENIX_COLLECTOR_ENDPOINT`
 (`https://politicalagent.eu/phoenix/v1/traces`) and `PHOENIX_CLIENT_HEADERS`, the `/phoenix/` Basic
 Auth login written as `Authorization=Basic%20<base64 of AUTH_USER:AUTH_PASSWORD>` (the `%20` is

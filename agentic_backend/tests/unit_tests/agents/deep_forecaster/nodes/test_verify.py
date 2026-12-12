@@ -452,7 +452,7 @@ async def test_verify_checks_the_analysis_once(
             [
                 Source("A", "https://www.carnegieendowment.org/a", "One.\nTwo."),
                 Source("B", "https://carnegieendowment.org/b", "Three."),
-                Source("V", "https://m.youtube.com/watch?v=x", "Four.\nFive."),
+                Source("C", "https://www.belfercenter.org/article", "Four.\nFive."),
             ],
             [
                 Claim(
@@ -467,9 +467,9 @@ async def test_verify_checks_the_analysis_once(
                 )
             ],
             ResearchOutcome(3, 0, False),
-            "Evidence: 3 sources read from 2 sites, 1 of them Gemini's notes on a "
-            "video. The council voted on 4 passages quoted from 2 of them.",
-            id="three sources, two sites, one video",
+            "Evidence: 3 sources read from 2 sites. "
+            "The council voted on 4 passages quoted from 2 of them.",
+            id="three sources, two sites",
         ),
         pytest.param(
             [Source("T", "https://carnegieendowment.org/a", "Alpha.")],
@@ -760,7 +760,7 @@ def test_the_polish_evidence_line_reports_every_count() -> None:
     # Arrange
     sources_ = [
         Source("T", "https://forecasters.example/a", "Alpha."),
-        Source("V", "https://www.youtube.com/watch?v=x", "Notes."),
+        Source("B", "https://another.example/article", "Beta."),
     ]
     claims_ = [
         Claim(
@@ -776,7 +776,7 @@ def test_the_polish_evidence_line_reports_every_count() -> None:
 
     # Assert
     assert line == (
-        "Dowody: przeczytane źródła: 2, witryny: 2, w tym notatki Gemini do wideo: 1. "
+        "Dowody: przeczytane źródła: 2, witryny: 2. "
         "Rada głosowała na podstawie cytowanych fragmentów: 1, pochodzących z liczby "
         "źródeł: 1. Badanie zatrzymał limit czasu. Nieudane wyszukiwania: 3 z 11."
     )

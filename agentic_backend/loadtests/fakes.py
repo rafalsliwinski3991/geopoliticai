@@ -38,7 +38,6 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.store.memory import InMemoryStore
 
 from agents.orchestrator import build_graph
 from api import documents, quota, rate_limit, routes, stream
@@ -365,7 +364,7 @@ def fake_backend(profile: LatencyProfile) -> Iterator[InMemoryWebDb]:
             patch.object(
                 app.state,
                 "graph",
-                build_graph(checkpointer=InMemorySaver(), store=InMemoryStore()),
+                build_graph(checkpointer=InMemorySaver()),
             )
         )
         stack.enter_context(patch.object(app.state, "pool", None, create=True))

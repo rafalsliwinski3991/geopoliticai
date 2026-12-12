@@ -1,4 +1,4 @@
-"""The scouts' three research tools (brainstorm 2026Sep30 Q15, Q16, Q17c, Q18).
+"""The scouts' written research tools.
 
 Plain `@tool`s over one `ResearchRun`, independent of who calls them (design
 principle 1): deepagents' scouts call them today; a fixed workflow could call
@@ -11,17 +11,13 @@ node returns those records, never the agent's own text.
   starts, so parallel scouts cannot overshoot the budget; a failed one is a
   message, and at most `max_search_concurrency` run at once.
 - `read_sources` reads up to `max_batch` articles a search in this run
-  returned, never a video, all at once, and shows each page's own byline and
+  returned, all at once, and shows each page's own byline and
   at most `max_shown_chars` of its text.
-- `ask_video` hands a YouTube URL a search returned to Gemini. Its answer is
-  stored as a source titled "Gemini's notes on the video": model-produced, not
-  a transcript (Q17c). A refused, rate-limited, failed or timed-out Gemini call
-  is a message to the scout (F2); any other exception is a bug and propagates.
 
 The allow-list is enforced twice, as for the deep expert: by
 `search_allowlisted` on the narrowed policy and by `fetch_sources`' own check
 on `FORECASTER_SOURCES`. A model can never make the service fetch an
-arbitrary URL, and Gemini receives only a URL a Brave search returned.
+arbitrary URL.
 """
 
 from __future__ import annotations
@@ -31,7 +27,7 @@ import logging
 import re
 from collections import Counter
 from dataclasses import replace
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlsplit
 
 from langchain_core.tools import BaseTool, tool
 
@@ -39,17 +35,13 @@ from agents.deep_forecaster.config import LIMITS
 from agents.deep_forecaster.consts.forecasters import (
     FORECASTER_SOURCES,
     FORECASTERS_BY_ID,
-    VIDEO_DOMAINS,
     Forecaster,
 )
 from agents.deep_forecaster.consts.progress import (
     READ_PROGRESS_LABEL,
     SEARCH_PROGRESS_LABEL,
-    VIDEO_PROGRESS_LABEL,
 )
-from agents.deep_forecaster.prompts import VIDEO_NOT_DISCUSSED
 from agents.deep_forecaster.state import ResearchRun
-from agents.deep_forecaster.video import VideoUnavailableError, watch_video
 from models import Candidate, Source, SourcePolicy
 from services.page_reader import fetch_sources
 from services.web_search import search_allowlisted
@@ -59,9 +51,6 @@ from shared.tracing import start_span
 UNKNOWN_FORECASTER_MESSAGE = "Unknown forecaster id. Use one of: {ids}."
 EMPTY_QUERY_MESSAGE = "Every query was empty. Search again with focused queries."
 EMPTY_URLS_MESSAGE = "No URLs were given. Pass URLs `search_forecaster` returned."
-EMPTY_QUESTION_MESSAGE = (
-    "The question was empty. Ask one short question about the topic."
-)
 NO_SEARCHES_LEFT_MESSAGE = (
     "No searches left. Do not search again; return your findings."
 )
@@ -77,28 +66,25 @@ SHOWN_CUT_NOTE = (
 UNKNOWN_URL_MESSAGE = (
     "Only URLs returned by `search_forecaster` in this research can be read."
 )
-VIDEO_URL_MESSAGE = "That is a video. Use `ask_video` for YouTube results."
-NOT_A_VIDEO_MESSAGE = (
-    "`ask_video` takes only YouTube URLs returned by `search_forecaster`."
-)
 UNREADABLE_MESSAGE = "That page could not be fetched or had no usable article text."
-VIDEO_ASKED_AGAIN_MESSAGE = (
-    'The notes on this video already answer a different question:\
-"{question}". Read them in the sources and cite the video\'s URL.'
-)
 NO_SOURCES_LEFT_MESSAGE = (
     "No more sources can be read. Do not read more; return your findings."
 )
-NO_VIDEOS_LEFT_MESSAGE = "No video questions left. Continue with the websites."
-VIDEO_UNAVAILABLE_MESSAGE = (
-    "Video reading is unavailable right now. Continue with the websites."
-)
-VIDEO_OFF_TOPIC_MESSAGE = "The video does not discuss this. Try another result."
 SEARCH_FAILED_MESSAGE = (
     "That search failed. Try it once more, or continue with what you have."
 )
-VIDEO_TITLE = "Gemini's notes on the video: {title}"
-VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+DIRECT_MEDIA_HOSTS = frozenset({"youtube.com", "youtu.be"})
+DIRECT_MEDIA_SUFFIXES = (
+    ".mp3",
+    ".m4a",
+    ".wav",
+    ".ogg",
+    ".mp4",
+    ".m4v",
+    ".webm",
+    ".mov",
+    ".m3u8",
+)
 # A model-written `site:` names a site outside the forecaster's own domains,
 # so the search can only come back empty (Phoenix, 2026-10-14: 6 of 21).
 SITE_OPERATOR_RE = re.compile(r"-?\bsite:\S*", re.IGNORECASE)
@@ -114,24 +100,20 @@ def forecaster_policy(forecaster: Forecaster) -> SourcePolicy:
     )
 
 
-def _watch_url(url: str) -> str | None:
-    """Return one YouTube video's canonical URL, or None for a channel, playlist or short.
-
-    `https://www.youtube.com/watch?v=<id>` is the only form Gemini's docs show,
-    and one form per video keeps `…&t=90s` from spending a second video
-    (plan v2 review). Only `/watch?v=` URLs are accepted: shorts, `/live/`
-    replays and `youtu.be` links (never a search candidate) are a v1 limit.
-    """
-    parsed = urlparse(url)
-    ids = parse_qs(parsed.query).get("v")
-    if parsed.path != "/watch" or not ids:
-        return None
-    # A decoded id may itself carry `&`/`=` (query-string tricks), which would
-    # build a different URL, break the one-notes-per-video dedupe and cite a
-    # video the page never was (review thread, #140).
-    if VIDEO_ID_RE.fullmatch(ids[0]) is None:
-        return None
-    return f"https://www.youtube.com/watch?v={ids[0]}"
+def is_written_candidate(candidate: Candidate) -> bool:
+    """Reject direct media URLs without excluding written transcripts."""
+    try:
+        url = urlsplit(candidate.url)
+    except ValueError:
+        return False
+    host = (url.hostname or "").lower().rstrip(".")
+    return not (
+        any(
+            host == domain or host.endswith("." + domain)
+            for domain in DIRECT_MEDIA_HOSTS
+        )
+        or url.path.lower().endswith(DIRECT_MEDIA_SUFFIXES)
+    )
 
 
 def _shown(source: Source, chars: int | None = None) -> str:
@@ -170,7 +152,7 @@ def _annotate(url: str, message: str) -> str:
 
 
 def build_tools(run: ResearchRun) -> list[BaseTool]:
-    """Return this forecast's `search_forecaster`, `read_sources` and `ask_video`, bound to `run`."""
+    """Return this forecast's search and read tools bound to `run`."""
 
     @tool
     async def search_forecaster(forecaster: str, queries: list[str]) -> str:
@@ -178,8 +160,7 @@ def build_tools(run: ResearchRun) -> list[BaseTool]:
 
         `forecaster` is an id from your brief. The queries run together, and
         each spends one search from a shared budget. Returns each query's
-        results as `title | url` lines. Read articles with `read_sources`; ask
-        about a YouTube result with `ask_video`.
+        results as `title | url` lines. Read articles with `read_sources`.
         """
         profile = FORECASTERS_BY_ID.get(forecaster.strip().lower())
         if profile is None:
@@ -267,20 +248,26 @@ def build_tools(run: ResearchRun) -> list[BaseTool]:
             run.failed_searches += 1
             logger.warning("forecast search (%s) failed: %s", profile.id, query)
             return None
-        for candidate in candidates:
+        written = [
+            candidate for candidate in candidates if is_written_candidate(candidate)
+        ]
+        if excluded := len(candidates) - len(written):
+            with start_span("filter_forecast_candidates") as span:
+                span.set_attribute("search.media_or_invalid_excluded", excluded)
+        for candidate in written:
             run.candidates.setdefault(candidate.url, candidate)
             # First finder wins; a search result belongs to the forecaster
             # whose brief produced the query (review thread, #140).
             run.found_by.setdefault(candidate.url, profile.name)
-        if not candidates:
+        if not written:
             run.empty_searches += 1
         logger.info(
-            "forecast search (%s): %s: %d candidates",
+            "forecast search (%s): %s: %d written candidates",
             profile.id,
             query,
-            len(candidates),
+            len(written),
         )
-        return candidates
+        return written
 
     @tool
     async def read_sources(urls: list[str]) -> str:
@@ -335,14 +322,12 @@ def build_tools(run: ResearchRun) -> list[BaseTool]:
         """Read one URL into the run; return what the scout sees, the outcome, and whether the shown text was cut.
 
         The outcome is "read", "already_read", "unreadable", "refused" (an
-        unknown URL or a video), or "no_room" — split, because a cap reached
+        unknown URL), or "no_room" — split, because a cap reached
         is a decision the span rule asks for (review thread).
         """
         candidate = run.candidates.get(url)
         if candidate is None:
             return _annotate(url, UNKNOWN_URL_MESSAGE), "refused", False
-        if candidate.domain in VIDEO_DOMAINS:
-            return _annotate(url, VIDEO_URL_MESSAGE), "refused", False
         async with run.lock_for(url):
             source = run.sources.get(url)
             if source is not None:
@@ -373,76 +358,4 @@ def build_tools(run: ResearchRun) -> list[BaseTool]:
             len(source.text) > LIMITS.max_shown_chars,
         )
 
-    @tool
-    async def ask_video(url: str, question: str) -> str:
-        """Ask what one YouTube video that `search_forecaster` returned says about a question.
-
-        Gemini watches and listens to the public video and answers in text.
-        Its notes are stored as a source under the video's canonical
-        `https://www.youtube.com/watch?v=` URL, which the output shows.
-        Each new video spends one question from a small shared budget.
-        """
-        candidate = run.candidates.get(url)
-        video = _watch_url(url) if candidate is not None else None
-        if candidate is None or candidate.domain not in VIDEO_DOMAINS or video is None:
-            # Checked before any budget is spent: Brave's `site:youtube.com`
-            # also returns channels, playlists and shorts (framework review).
-            return NOT_A_VIDEO_MESSAGE
-        question = " ".join(question.split())
-        if not question:
-            return EMPTY_QUESTION_MESSAGE
-        # Keyed by the canonical URL, which is also what Gemini receives and
-        # what the source records; the writer copies URLs from the sources. A
-        # re-ask of a recorded video gets the old question pointed at, so its
-        # notes never pose as this question's answer (review thread, #140).
-        async with run.lock_for(video):
-            source = run.sources.get(video)
-            if source is not None:
-                requested = run.video_questions.get(video)
-                if requested != question:
-                    return VIDEO_ASKED_AGAIN_MESSAGE.format(
-                        question=requested or question
-                    )
-                return _shown(source)
-            if run.videos >= LIMITS.max_videos:
-                return NO_VIDEOS_LEFT_MESSAGE
-            if not run.has_room():
-                return NO_SOURCES_LEFT_MESSAGE
-            run.videos += 1
-            run.progress(
-                VIDEO_PROGRESS_LABEL.format(used=run.videos, cap=LIMITS.max_videos)
-            )
-            run.reserved += 1
-            try:
-                # The google-genai instrumentor's spans parent on the current
-                # OTel span; without this one they would be orphan traces.
-                with start_span("watch_video"):
-                    notes = await watch_video(video, question, run.store)
-            except VideoUnavailableError:
-                logger.warning("ask_video failed", exc_info=True)
-                return VIDEO_UNAVAILABLE_MESSAGE
-            finally:
-                run.reserved -= 1
-            if not notes:
-                return VIDEO_UNAVAILABLE_MESSAGE
-            # Matched loosely: a reply that drops the final period is
-            # still "not discussed", never a junk source (correctness review).
-            if notes.casefold().startswith(VIDEO_NOT_DISCUSSED.casefold().rstrip(".")):
-                return VIDEO_OFF_TOPIC_MESSAGE
-            watch_by = run.found_by.get(url)
-            title = (
-                f"{candidate.title} (watched for {watch_by})"
-                if watch_by
-                else candidate.title
-            )
-            source = Source(
-                title=VIDEO_TITLE.format(title=title),
-                url=video,
-                text=notes[: FORECASTER_SOURCES.max_source_chars],
-            )
-            run.sources[video] = source
-            run.video_questions[video] = question
-            run.progress(READ_PROGRESS_LABEL.format(count=len(run.sources)))
-        return _shown(source)
-
-    return [search_forecaster, read_sources, ask_video]
+    return [search_forecaster, read_sources]

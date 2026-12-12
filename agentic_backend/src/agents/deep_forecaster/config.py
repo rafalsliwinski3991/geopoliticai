@@ -91,27 +91,6 @@ COUNCIL: tuple[Seat, ...] = (
 
 
 @dataclass(frozen=True)
-class VideoSettings:
-    """Gemini reading one public YouTube video (brainstorm 2026Sep30 Q17c).
-
-    Static processing, committed after the unit 03 probe (2026-10-01): a
-    ~1-hour Wojczal video answered in 12 s at 129,698 prompt tokens — close
-    to the fps=0.1 estimate of ~24k frame tokens plus ~115k audio tokens, so
-    the custom `fps` is respected. `media_processing` is never sent: the API
-    rejects it for a YouTube URL with 400 "mime_type must be set when
-    media_processing is specified" (the probe's first attempt). The
-    `processing` knob v1..v3 carried is gone; `VideoMetadata` is marked
-    deprecated in the current API reference, but the installed SDK has no
-    other `fps` path for a YouTube URL.
-    """
-
-    model: str = "gemini-3.8-flash"
-    fps: float = 0.1
-    timeout_seconds: float = 120.0
-    max_output_tokens: int = 8_192
-
-
-@dataclass(frozen=True)
 class ForecastLimits:
     """Caps on one forecast (brainstorm 2026Sep30 §3, F3, F7).
 
@@ -144,9 +123,8 @@ class ForecastLimits:
     decision 2026-10-19); production had used 15-20 of 20 pages in every run.
     `max_searches` was doubled with it, then cut to 10 to spend fewer Brave
     requests (user decision 2026-10-27); the four runs on 2026-10-22 had used
-    42-48 of 48, two of them on searches that all failed (Phoenix). Gemini's
-    video notes count as sources. Council
-    members read only the paragraphs the drafter
+    42-48 of 48, two of them on searches that all failed (Phoenix).
+    Council members read only the paragraphs the drafter
     points at, at most `max_passages` per claim (user decision 2026-10-01,
     overriding Q20's "every member reads everything"): about 10k tokens.
     `claims_seconds` and `write_seconds` are LangGraph node
@@ -182,7 +160,6 @@ class ForecastLimits:
 
     max_searches: int = 10
     max_sources: int = 40
-    max_videos: int = 2
     max_search_concurrency: int = 8
     max_batch: int = 5
     max_shown_chars: int = 14_000
@@ -201,5 +178,4 @@ class ForecastLimits:
     wall_seconds: float = 840.0
 
 
-VIDEO_SETTINGS = VideoSettings()
 LIMITS = ForecastLimits()

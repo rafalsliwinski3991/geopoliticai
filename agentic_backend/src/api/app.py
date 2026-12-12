@@ -39,11 +39,8 @@ logger = logging.getLogger(__name__)
 # LangChain messages and primitives are always allowed.
 CHECKPOINT_SERDE = JsonPlusSerializer(allowed_msgpack_modules=[("models", "Source")])
 
-# The store holds only the deep forecaster's cached video notes (plan unit 09).
-# Every item expires 30 days after it is written, as the privacy page says:
-# reads never refresh it, and an expired item is never returned, even before
-# the hourly sweep deletes it. The TTL lives here, not in `aput`, because the
-# in-memory store the tests use has no TTL support.
+# Legacy video notes still expire 30 days after they were written. Keep the
+# sweeper until the rollback window has closed and all those notes have expired.
 STORE_TTL: TTLConfig = {
     "default_ttl": 30 * 24 * 60,
     "refresh_on_read": False,
@@ -179,7 +176,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         await store.setup()
         await _assert_agentic_schema(pool)
         await store.start_ttl_sweeper()
-        _app.state.graph = build_graph(checkpointer=checkpointer, store=store)
+        _app.state.graph = build_graph(checkpointer=checkpointer)
         # The thread/quota endpoints and the identity dependencies reach the
         # pool the checkpointer already shares; no second pool is opened.
         _app.state.pool = pool
