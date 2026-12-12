@@ -27,6 +27,10 @@ VALUES (%(thread_id)s, %(user_id)s, %(title)s, NOW())
 ON CONFLICT (id) DO NOTHING
 """
 SELECT_THREAD_OWNER = "SELECT user_id FROM chat_threads WHERE id = %(thread_id)s"
+SELECT_OWNED_THREAD_CREATED_AT = """
+SELECT created_at FROM chat_threads
+WHERE id = %(thread_id)s AND user_id = %(user_id)s
+"""
 SELECT_THREADS = """
 SELECT id, title, created_at
 FROM chat_threads
@@ -132,6 +136,21 @@ async def owns_thread(
         cursor = await conn.execute(SELECT_THREAD_OWNER, {"thread_id": thread_id})
         row = await cursor.fetchone()
     return bool(row) and (row or {}).get("user_id") == user_id
+
+
+async def find_owned_thread_created_at(
+    pool: AsyncConnectionPool[AsyncConnection[DictRow]],
+    *,
+    thread_id: str,
+    user_id: int,
+) -> datetime | None:
+    """Return the creation time only for the caller's own thread."""
+    async with pool.connection() as conn:
+        cursor = await conn.execute(
+            SELECT_OWNED_THREAD_CREATED_AT, {"thread_id": thread_id, "user_id": user_id}
+        )
+        row = await cursor.fetchone()
+    return None if row is None else row["created_at"]
 
 
 async def list_threads(

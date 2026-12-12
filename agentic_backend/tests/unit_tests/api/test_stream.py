@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, AsyncIterator, NoReturn
 from unittest.mock import patch
 
@@ -1049,6 +1049,114 @@ async def test_another_users_thread_is_403_and_the_graph_is_never_invoked(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "turn", [{"query": "x"}, {"resume": "approve"}], ids=["query", "resume"]
+)
+async def test_an_old_turn_is_refused_before_work_starts(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    quota: RecordingQuota,
+    turn: dict[str, str],
+) -> None:
+    """An owned thread created before the UTC cutoff cannot start a query or resume."""
+    # Arrange
+    cutoff = datetime(2026, 12, 11, 17, 30, tzinfo=UTC)
+    app.state.thread_write_cutoff = cutoff
+
+    async def find_created_at(*args: Any, **kwargs: Any) -> datetime:
+        return datetime(2026, 12, 11, 17, 29, tzinfo=UTC)
+
+    async def boom(*args: Any, **kwargs: Any) -> NoReturn:
+        raise AssertionError("an old turn must not reach the pipeline")
+
+    monkeypatch.setattr(stream, "find_owned_thread_created_at", find_created_at)
+    monkeypatch.setattr(stream, "_astream_answer", boom)
+    monkeypatch.setattr(stream, "_pending_pause", boom)
+    monkeypatch.setattr(stream, "build_orchestrator_context", boom)
+
+    # Act
+    response = await client.post(
+        "/api/run_pipeline/stream", json={**turn, "thread_id": "t-old"}
+    )
+
+    # Assert
+    assert response.status_code == 410
+    assert response.json() == {
+        "detail": "This conversation is read-only. Start a new conversation to continue."
+    }
+    assert quota.calls == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "turn", [{"query": "x"}, {"resume": "approve"}], ids=["query", "resume"]
+)
+async def test_a_foreign_thread_does_not_reveal_its_cutoff_status(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, turn: dict[str, str]
+) -> None:
+    """Even with the cutoff enabled, the response exposes no foreign thread age."""
+    # Arrange
+    app.state.thread_write_cutoff = datetime(2026, 12, 11, 17, 30, tzinfo=UTC)
+
+    async def deny_claim(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    async def no_owned_timestamp(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(stream, "claim_thread", deny_claim)
+    monkeypatch.setattr(stream, "find_owned_thread_created_at", no_owned_timestamp)
+
+    # Act
+    response = await client.post(
+        "/api/run_pipeline/stream", json={**turn, "thread_id": "t-foreign"}
+    )
+
+    # Assert
+    assert response.status_code == 403
+    assert response.json() == {"detail": "That conversation is not yours."}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "created_at",
+    [
+        datetime(2026, 12, 11, 17, 30, tzinfo=UTC),
+        datetime(2026, 12, 11, 17, 31, tzinfo=UTC),
+    ],
+    ids=["at cutoff", "after cutoff"],
+)
+async def test_a_thread_at_or_after_the_cutoff_can_run(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    created_at: datetime,
+) -> None:
+    """A thread at or after the fixed boundary remains writable."""
+    # Arrange
+    app.state.thread_write_cutoff = datetime(2026, 12, 11, 17, 30, tzinfo=UTC)
+
+    async def find_created_at(*args: Any, **kwargs: Any) -> datetime:
+        return created_at
+
+    async def turn(
+        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+    ) -> AsyncIterator[stream.StreamEvent]:
+        yield TokenFrame(content="allowed")
+
+    monkeypatch.setattr(stream, "find_owned_thread_created_at", find_created_at)
+
+    # Act
+    with patch("api.stream._astream_answer", turn):
+        response = await client.post(
+            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-new"}
+        )
+
+    # Assert
+    assert response.status_code == 200
+    assert _events(response.text)[-1]["output"] == "allowed"
+
+
+@pytest.mark.anyio
 async def test_a_resume_never_upserts_and_never_mints_a_thread(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1065,17 +1173,12 @@ async def test_a_resume_never_upserts_and_never_mints_a_thread(
         raise AssertionError("a resume must not create a thread")
         return True
 
-    async def own(*args: Any, **kwargs: Any) -> bool:
-        # True: the thread exists and belongs to the caller.
-        return True
-
     async def turn(
         graph: Any, graph_input: Any, thread_id: str, context: Any = None
     ) -> AsyncIterator[stream.StreamEvent]:
         yield TokenFrame(content="answer")
 
     monkeypatch.setattr(stream, "claim_thread", boom)
-    monkeypatch.setattr(stream, "owns_thread", own)
     monkeypatch.setattr(stream, "_pending_pause", _pending_pause_async)
 
     async def approve(text: str, pause: OutlinePause) -> ResumeIntent:
@@ -1106,11 +1209,11 @@ async def test_a_resume_of_an_unknown_thread_is_403_without_upserting(
         raise AssertionError("a resume must not create a thread")
         return True
 
-    async def no_thread(*args: Any, **kwargs: Any) -> bool:
-        return False
+    async def no_thread(*args: Any, **kwargs: Any) -> None:
+        return None
 
     monkeypatch.setattr(stream, "claim_thread", boom)
-    monkeypatch.setattr(stream, "owns_thread", no_thread)
+    monkeypatch.setattr(stream, "find_owned_thread_created_at", no_thread)
 
     # Act
     response = await client.post(

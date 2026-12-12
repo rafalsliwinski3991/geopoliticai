@@ -7,6 +7,7 @@ import logging
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -22,6 +23,7 @@ MAX_ANSWER_CHARS = 50_000
 # browser as a notice, so the delivery layer, the thread rebuild and the
 # reporter's transcript all recognise it by this prefix and skip the copy.
 FOOTER_PREFIX = "\n\n---\n"
+THREAD_WRITE_CUTOFF = "THREAD_WRITE_CUTOFF"
 
 REQUIRED_ENV_VARS = (
     "OPENAI_API_KEY",
@@ -111,6 +113,22 @@ DEFAULT_LLM_SETTINGS = LLMSettings()
 def get_trace_endpoint() -> str | None:
     """Return the Phoenix collector endpoint; unset means tracing is off."""
     return os.getenv("PHOENIX_COLLECTOR_ENDPOINT")
+
+
+def read_thread_write_cutoff() -> datetime | None:
+    """Read the deployment's archive boundary as a fixed UTC instant."""
+    value = os.getenv(THREAD_WRITE_CUTOFF, "").strip()
+    if not value:
+        return None
+    try:
+        cutoff = datetime.fromisoformat(value)
+        if cutoff.utcoffset() is None:
+            raise ValueError("time zone required")
+        return cutoff.astimezone(UTC)
+    except (ValueError, OverflowError) as exc:
+        raise ValueError(
+            f"{THREAD_WRITE_CUTOFF} must be an ISO timestamp with an offset."
+        ) from exc
 
 
 def bind_log_context(

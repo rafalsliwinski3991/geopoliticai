@@ -26,6 +26,7 @@ from agents.orchestrator import graph as _default_graph
 from api import documents, routes, stream
 from shared.config import (
     init_environment,
+    read_thread_write_cutoff,
     require_env,
 )
 from shared.errors import PipelineError
@@ -149,6 +150,9 @@ async def _assert_agentic_schema(
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """Initialize application resources; require a database for threads."""
     init_environment()
+    cutoff = read_thread_write_cutoff()
+    _app.state.thread_write_cutoff = cutoff
+    logger.info("Thread write cutoff: %s", cutoff.isoformat() if cutoff else "off")
     init_tracing()
     require_env()
     db_url = os.getenv("DATABASE_URL", "").strip()
