@@ -9,43 +9,30 @@ from __future__ import annotations
 
 from shared.config import LLMSettings
 
-# The outline reads the whole thread (brainstorm Q15), so it needs the large
-# window. `gpt-5-mini` supports `with_structured_output(..., method="json_schema",
-# strict=True)`, verified through this repo's own `services/llm.py` boundary. Its context
-# window (~400k tokens) is an OpenAI-published figure, not something measurable
-# from any installed package — see §1's "unverified provider claims".
+# The outline reads the whole thread (brainstorm Q15), so it needs a large
+# window and native structured output.
 OUTLINE_LLM_SETTINGS = LLMSettings(
-    model="gpt-5-mini",
-    # 1.0, not 0.0. `gpt-5*` non-chat models accept only temperature 1, and
-    # langchain-openai 0.3.35 *silently drops* any other value before the
-    # request is built (`chat_models/base.py:720-744`, `validate_temperature`).
-    # Measured through this repo's own `services.llm._build_client`: gpt-5-mini at 0.0
-    # yields `temperature=None` and no temperature in the payload, while
-    # gpt-4o-mini keeps 0.0. Writing 1.0 makes the code say what actually
-    # happens. Outline generation is therefore NOT deterministic.
-    temperature=1.0,
+    model="gpt-5.4-mini",
+    temperature=None,
     timeout_seconds=120.0,
     max_output_tokens=8_192,
+    reasoning_effort="medium",
 )
 
-# The report itself. On a reasoning model `max_output_tokens` is understood to
-# cover reasoning *and* visible tokens, so this is sized for both; gpt-5-mini's
-# published ceiling is 128_000. Both of those are OpenAI-documented claims, not
-# local measurements (§1). The timeout is far above the 60s default because a
-# long synthesis is slow; nginx allows 600s of silence between two frames and
-# the browser aborts at 15 minutes, so 300s fits inside both with room to
-# report the failure.
+# The report's output budget covers both reasoning and visible text.
+# Deep synthesis needs more than the default timeout; nginx allows 600s of
+# silence between frames and the browser aborts at 15 minutes, so 300s
+# leaves room to report a failure.
 REPORT_LLM_SETTINGS = LLMSettings(
-    model="gpt-5-mini",
-    temperature=1.0,  # see OUTLINE_LLM_SETTINGS: 0.0 is silently dropped
+    model="gpt-5.4-mini",
+    temperature=None,
     timeout_seconds=300.0,
     max_output_tokens=32_768,
+    reasoning_effort="medium",
 )
 
 # Sorting one typed line while the thread is paused. Same shape as the
 # orchestrator's classifier: short, cheap, deterministic, user waiting on it.
-# gpt-4o-mini is not a gpt-5 model, so temperature 0.0 is genuinely honoured
-# here — unlike the two settings above.
 INTENT_LLM_SETTINGS = LLMSettings(
     model="gpt-4o-mini",
     temperature=0.0,
@@ -54,8 +41,8 @@ INTENT_LLM_SETTINGS = LLMSettings(
 )
 
 # Newest-first character budget for the transcript. ~400k characters is roughly
-# 100k tokens, a quarter of gpt-5-mini's window, leaving room for the prompt and
-# the reasoning budget. Truncation is silent by decision (Q7A) and is the real
+# 100k tokens, leaving room for the prompt and the reasoning budget.
+# Truncation is silent by decision (Q7A) and is the real
 # safety net now that the reporter reads the whole thread (Q15). The number was
 # put to the user and confirmed; the worst case it admits is ~700k input tokens
 # for one report driven to the revision cap.

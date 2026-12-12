@@ -7,21 +7,21 @@ from shared.config import LLMSettings
 
 
 @pytest.mark.parametrize(
-    "settings",
-    [SUPERVISOR_LLM_SETTINGS, FOOTER_LLM_SETTINGS],
+    ("settings", "effort"),
+    [(SUPERVISOR_LLM_SETTINGS, "low"), (FOOTER_LLM_SETTINGS, "none")],
     ids=["supervisor", "footer"],
 )
-def test_gpt_5_settings_ask_for_the_only_temperature_the_model_accepts(
-    settings: LLMSettings,
+def test_orchestrator_calls_use_the_replacement_model_and_supported_reasoning(
+    settings: LLMSettings, effort: str
 ) -> None:
-    # Arrange
-    model = settings.model
+    """The retired model and the old footer effort both cause provider errors."""
+    # Arrange: the parametrized settings for the supervisor or footer.
 
     # Act
-    temperature = settings.temperature
+    options = (settings.model, settings.reasoning_effort, settings.temperature)
 
     # Assert
-    assert (model, temperature) == ("gpt-5-mini", 1.0)
+    assert options == ("gpt-5.4-mini", effort, None)
 
 
 def test_footer_settings_leave_room_for_reasoning_and_the_reply() -> None:

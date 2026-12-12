@@ -181,8 +181,8 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   cap runs the forecast in its own task (`capped_run.run_under_time_limits`) and cancels it
   repeatedly, because smoke gate F3 saw a hung run outlive an in-frame `asyncio.timeout`.
   `nodes.research` registers a deepagents harness profile that switches the default
-  `general-purpose` helper off for gpt-5-mini, process-wide; another agent on that model that
-  needs the helper passes its own `general-purpose` spec.
+  `general-purpose` helper off for `RESEARCH_LLM_SETTINGS.model`, process-wide; another agent
+  on that model that needs the helper passes its own `general-purpose` spec.
 
 - Document mode: a thread with an uploaded file is locked to it. The supervisor is given only
   `run_document` (`DOCUMENT_TOOLS`, with `SUPERVISOR_DOCUMENT_PROMPT`) instead of the research tools,

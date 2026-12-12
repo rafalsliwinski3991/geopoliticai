@@ -1,10 +1,13 @@
-from collections.abc import AsyncIterator, Sequence
+import json
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any, cast
 
+import httpx
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableLambda
+from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langgraph.constants import END, START, TAG_NOSTREAM
 from langgraph.graph import StateGraph
@@ -218,7 +221,7 @@ def test_build_chat_model_returns_a_non_streaming_chat_open_ai(
     # Arrange
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     settings = LLMSettings(
-        model="gpt-5-mini",
+        model="gpt-5.4-mini",
         temperature=1.0,
         timeout_seconds=120.0,
         max_output_tokens=16_384,
@@ -230,21 +233,105 @@ def test_build_chat_model_returns_a_non_streaming_chat_open_ai(
     # Assert
     assert isinstance(client, ChatOpenAI)
     assert client.streaming is False
-    assert client.model_name == "gpt-5-mini"
+    assert client.model_name == "gpt-5.4-mini"
 
 
-def test_build_chat_model_passes_the_reasoning_effort(
+@pytest.mark.anyio
+async def test_gpt_5_4_mini_can_reason_and_call_a_function_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Chat Completions rejects this combination before the supervisor can route."""
     # Arrange
     monkeypatch.setenv("OPENAI_API_KEY", "test")
-    settings = LLMSettings(model="gpt-5-mini", reasoning_effort="low")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openai.test/v1")
+    monkeypatch.delenv("LC_OUTPUT_VERSION", raising=False)
+    settings = LLMSettings(
+        model="gpt-5.4-mini", reasoning_effort="low", temperature=None
+    )
+    requests: list[httpx.Request] = []
 
-    # Act
-    client = build_chat_model(settings)
+    @tool
+    def lookup(query: str) -> str:
+        """Look up the query."""
+        return query
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path != "/v1/responses":
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "Function tools require Responses when reasoning is enabled.",
+                        "type": "invalid_request_error",
+                        "param": "reasoning_effort",
+                    }
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_test",
+                "object": "response",
+                "model": settings.model,
+                "status": "completed",
+                "created_at": 1,
+                "output": [
+                    {
+                        "type": "function_call",
+                        "id": "fc_test",
+                        "call_id": "call_test",
+                        "name": "lookup",
+                        "arguments": '{"query":"test"}',
+                    }
+                ],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        monkeypatch.setattr(
+            llm,
+            "ChatOpenAI",
+            lambda **kwargs: ChatOpenAI(http_async_client=http, **kwargs),
+        )
+        client = build_chat_model(settings).bind_tools([lookup])
+
+        # Act
+        reply = await client.ainvoke("Look up test.")
 
     # Assert
-    assert client.reasoning_effort == "low"
+    (request,) = requests
+    assert request.url.path == "/v1/responses"
+    body = json.loads(request.content)
+    assert body["reasoning"] == {"effort": "low"}
+    assert body["tools"][0]["name"] == "lookup"
+    assert body["store"] is False
+    assert body["include"] == ["reasoning.encrypted_content"]
+    assert isinstance(reply, AIMessage)
+    assert [(call["name"], call["args"]) for call in reply.tool_calls] == [
+        ("lookup", {"query": "test"})
+    ]
+
+
+@pytest.mark.parametrize(
+    "build", [build_chat_model, llm._build_client], ids=["non-streaming", "streaming"]
+)
+def test_chat_clients_pass_explicit_reasoning_without_a_temperature(
+    monkeypatch: pytest.MonkeyPatch, build: Callable[[LLMSettings], ChatOpenAI]
+) -> None:
+    """Streaming a report must not silently switch to the provider's no-reasoning default."""
+    # Arrange
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    settings = LLMSettings(
+        model="gpt-5.4-mini", reasoning_effort="medium", temperature=None
+    )
+
+    # Act
+    client = build(settings)
+
+    # Assert
+    assert client.reasoning_effort == "medium"
+    assert client.temperature is None
 
 
 def test_build_chat_model_leaves_reasoning_effort_unset_by_default(
