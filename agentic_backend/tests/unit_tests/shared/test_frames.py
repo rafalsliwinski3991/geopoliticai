@@ -223,17 +223,6 @@ def test_an_unknown_node_event_is_refused() -> None:
         pytest.param(
             ProgressFrame(
                 node=deep_forecaster_progress.PROGRESS_NODE,
-                label=deep_forecaster_progress.VIDEO_PROGRESS_LABEL.format(
-                    used=1, cap=4
-                ),
-            ),
-            'data: {"type": "progress", "node": "deep_forecaster", '
-            '"label": "Asking Gemini about a video (1 of 4)..."}\n\n',
-            id="deep forecaster video",
-        ),
-        pytest.param(
-            ProgressFrame(
-                node=deep_forecaster_progress.PROGRESS_NODE,
                 label=deep_forecaster_progress.CLAIMS_LABEL,
             ),
             'data: {"type": "progress", "node": "deep_forecaster", '
