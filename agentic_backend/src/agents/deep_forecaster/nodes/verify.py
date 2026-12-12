@@ -33,7 +33,7 @@ from agents.deep_forecaster.citations import (
 )
 from agents.deep_forecaster.config import COUNCIL
 from agents.deep_forecaster.consts.editorial import WORDS, Words
-from agents.deep_forecaster.consts.forecasters import FORECASTER_SOURCES, VIDEO_DOMAINS
+from agents.deep_forecaster.consts.forecasters import FORECASTER_SOURCES
 from agents.deep_forecaster.consts.progress import VERIFY_LABEL
 from agents.deep_forecaster.models import Analysis, Ballot, Claim, Language
 from agents.deep_forecaster.render import render_numbers, render_reason
@@ -152,12 +152,9 @@ def evidence_line(
     those, not every source read (user decision 2026-10-01).
     """
     sites = {_site(source.url) for source in sources}
-    videos = sum(1 for source in sources if _site(source.url) in VIDEO_DOMAINS)
     passages = sum(len(claim.evidence) for claim in claims)
     if language == "pl":
         line = f"Dowody: przeczytane źródła: {len(sources)}, witryny: {len(sites)}"
-        if videos:
-            line += f", w tym notatki Gemini do wideo: {videos}"
         line += (
             f". Rada głosowała na podstawie cytowanych fragmentów: {passages}, "
             f"pochodzących z liczby źródeł: {len(quoted_sources(claims))}."
@@ -174,8 +171,6 @@ def evidence_line(
         f"Evidence: {_counted(len(sources), 'source')} read from "
         f"{_counted(len(sites), 'site')}"
     )
-    if videos:
-        line += f", {videos} of them Gemini's notes on a video"
     line += (
         f". The council voted on {_counted(passages, 'passage')} quoted from "
         f"{len(quoted_sources(claims))} of them."

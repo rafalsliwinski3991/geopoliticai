@@ -75,12 +75,8 @@ def route_after_verify(state: ForecastState) -> str:
     return END if "answer" in state else "write_analysis"
 
 
-async def forecast(query: str, store: Any | None = None) -> str:
+async def forecast(query: str) -> str:
     """Forecast on `query` and return the checked answer with its vote list.
-
-    `store` is the parent runtime's store (`Runtime.store`), when the caller
-    has one: `research`'s `ask_video` reads its video-notes cache with it
-    (review thread, #151); tests may pass None to run cache-less.
 
     Takes no writer: each step emits its own progress through the graph's
     `runtime.stream_writer`, which reaches the orchestrator's `custom` stream
@@ -89,7 +85,7 @@ async def forecast(query: str, store: Any | None = None) -> str:
     F3, run 1, the frame's `asyncio.timeout` alone did not bound a hung run, and
     the task is cancelled repeatedly, then abandoned, whatever swallows a cancel.
     """
-    run = ForecastRun(store=store)
+    run = ForecastRun()
     try:
         result, capped = await invoke_capped(
             build_graph(),

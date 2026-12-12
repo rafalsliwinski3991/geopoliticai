@@ -105,7 +105,6 @@ def build_research_agent(run: ResearchRun) -> Any:
             forecasters=_forecaster_lines(),
             max_searches=LIMITS.max_searches,
             max_sources=LIMITS.max_sources,
-            max_videos=LIMITS.max_videos,
         ),
         # A filesystem middleware of our own replaces the default one, per
         # agent, so the deep expert (same model) keeps its tools (framework
@@ -132,7 +131,7 @@ async def research(
 ) -> dict[str, Any]:
     """Collect the forecasters' writing on the question; return what was read."""
     runtime.context.enter(RESEARCH_LABEL, runtime.stream_writer)
-    run = ResearchRun(writer=runtime.stream_writer, store=runtime.store)
+    run = ResearchRun(writer=runtime.stream_writer)
     timed_out = False
     with start_span("forecast_research") as span:
         try:
@@ -145,7 +144,6 @@ async def research(
                     "research.failed_searches": run.failed_searches,
                     "research.sources_read": len(run.sources),
                     "research.source_cap": LIMITS.max_sources,
-                    "research.videos_used": run.videos,
                     "research.search_budget_hit": run.searches >= LIMITS.max_searches,
                     "research.source_budget_hit": len(run.sources)
                     >= LIMITS.max_sources,
@@ -165,11 +163,10 @@ async def research(
             "The forecast found no readable writing by the forecasters on this question."
         )
     logger.info(
-        "forecast research: %d searches (%d failed), %d sources, %d videos%s",
+        "forecast research: %d searches (%d failed), %d sources%s",
         run.searches,
         run.failed_searches,
         len(run.sources),
-        run.videos,
         "; time box reached" if timed_out else "",
     )
     return {

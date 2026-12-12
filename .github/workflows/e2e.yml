@@ -34,7 +34,6 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BRAVE_SEARCH_KEY: ${{ secrets.BRAVE_SEARCH_KEY }}
         run: |
           postgres_password="$(openssl rand -hex 24)"
@@ -50,7 +49,6 @@ jobs:
             echo "JWT_SIGNING_KEY=$jwt_signing_key"
             echo "OPENAI_API_KEY=$OPENAI_API_KEY"
             echo "OPENROUTER_API_KEY=$OPENROUTER_API_KEY"
-            echo "GEMINI_API_KEY=$GEMINI_API_KEY"
             echo "BRAVE_SEARCH_KEY=$BRAVE_SEARCH_KEY"
             echo "E2E_EMAIL=e2e@example.com"
             echo "E2E_PASSWORD=$e2e_password"

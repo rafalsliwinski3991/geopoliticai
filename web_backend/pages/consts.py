@@ -25,7 +25,7 @@ FORECASTERS = (
         "name": "Krzysztof Wojczal",
         "focus": "structural realism and Atlanticism; long-range forecasts of conflicts "
         "involving Poland, Russia, NATO, the United States and China",
-        "domains": ("krzysztofwojczal.pl", "youtube.com"),
+        "domains": ("krzysztofwojczal.pl",),
     },
     {
         "name": "Charly Salonius-Pasternak",

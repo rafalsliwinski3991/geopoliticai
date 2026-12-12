@@ -2,7 +2,7 @@
 
 Brainstorm 2026Oct19 (Q5-Q8): the only forecaster eval. Five questions from
 the Phoenix traces, typed as users typed them, each run once with live Brave
-searches, live page reading, Gemini's video reading and the seven council
+searches, live page reading and the seven council
 seats, under the production wall cap. Nothing is recorded, so two runs read
 different pages, and judges score shape and consistency, never a reference
 answer.
@@ -140,7 +140,5 @@ if __name__ == "__main__":
             task=run_deep_forecaster_live,
             judges=judges(),
             timeout=TIMEOUT_SECONDS,
-            # `ask_video` calls Gemini live.
-            extra_env_vars=("GEMINI_API_KEY",),
         )
     )

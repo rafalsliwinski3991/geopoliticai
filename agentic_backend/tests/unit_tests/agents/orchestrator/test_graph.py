@@ -11,7 +11,6 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.constants import END, START
 from langgraph.prebuilt.tool_node import ToolInvocationError
-from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 
 from agents.orchestrator import build_graph, build_runtime_config
@@ -59,18 +58,6 @@ def test_build_graph_needs_no_checkpointer() -> None:
     """Constructing the graph needs no checkpointer for offline compilation."""
     # Act + Assert
     assert build_graph() is not None
-
-
-def test_build_graph_compiles_with_the_store() -> None:
-    """The store passed to build_graph is bound to the compiled graph instance."""
-    # Arrange
-    store = InMemoryStore()
-
-    # Act
-    graph = build_graph(store=store)
-
-    # Assert
-    assert graph.store is store
 
 
 @pytest.mark.anyio

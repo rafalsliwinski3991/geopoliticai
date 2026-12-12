@@ -25,7 +25,7 @@ async def run_deep_forecaster(
         question: The user's question, with elided references resolved and nothing added.
         asked_with: The keyword for the word the user's latest message itself uses (a Polish word such as prognoza counts as forecast). If it contains none of them, call run_expert instead.
     """
-    answer = await forecast(question, runtime.store)
+    answer = await forecast(question)
     runtime.stream_writer({"type": "notice", "text": answer})
 
     updated_forecasts = [
