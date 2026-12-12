@@ -5,7 +5,7 @@ may send the analysis back to `write_analysis` once, with typed state
 between steps. Only `research` is autonomous. The council runs exactly once
 because the edges say so, not because a prompt asks.
 
-No node may be named `answer`, `chat` or `write`: `api.stream.ANSWER_NODES` streams
+No node may be named `supervisor` or `write`: `api.stream.ANSWER_NODES` streams
 model text from nodes with those names, and this graph runs inside the
 orchestrator's `deep_forecaster` node, whose answer reaches the browser once,
 as a `notice` (guarded in `tests/unit_tests/api/test_stream.py`).

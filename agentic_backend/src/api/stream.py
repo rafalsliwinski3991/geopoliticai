@@ -82,8 +82,8 @@ ANSWER_PROGRESS = ProgressFrame(node="answer", label="Writing the answer...")
 # specialist: the reporter's refusal, cancel and revision-cap paths, the deep
 # expert and the forecaster deliver their text as a `notice` from inside their
 # tool, so adding their node would print it twice. No forecaster node may be
-# named `answer`, `supervisor` or `write` for the same reason.
-ANSWER_NODES = frozenset({"answer", "supervisor", "write"})
+# named `supervisor` or `write` for the same reason.
+ANSWER_NODES = frozenset({"supervisor", "write"})
 
 # `other` — a chat answer from the supervisor — is absent on purpose (Q5b):
 # chat turns stay free. The supervisor does not re-run on a resume (the resume
@@ -249,7 +249,8 @@ async def _astream_answer(
       interrupt is emitted twice, once under the child namespace and once under
       an empty one, and this passes exactly one. Guarded by
       `test_report_branch_pauses_at_top_level_namespace`.
-    * `messages` carries answer tokens, exactly as before.
+    * `messages` carries supervisor and report tokens; expert and document
+      tokens come through `custom`.
 
     The `custom` branch must be dispatched **before** the `messages` unpacking
     below: a custom event is a frame model or a dict that `NODE_EVENT` accepts,
@@ -278,9 +279,7 @@ async def _astream_answer(
             # paths, and the deep expert's and the deep forecaster's finished
             # answers. It goes out as a token, not as a frame of its own, because
             # it *is* the answer: it has to reach `parts`, the `MAX_ANSWER_CHARS`
-            # accounting and `result.output` like any other. It is also the only
-            # custom payload that may contain model-produced text, which is
-            # exactly why it does not take the verbatim-forward path.
+            # accounting and `result.output` like any other.
             if isinstance(event, NoticeEvent) and not event.text:
                 continue
             yield event

@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Optional
 
 from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables.config import merge_configs
+from langgraph.constants import TAG_NOSTREAM
+from langgraph.types import StreamWriter
 
 from agents.document_handler.config import ANSWER_LLM_SETTINGS
 from agents.document_handler.prompts import ANSWER_SYSTEM_PROMPT
 from agents.document_handler.state import Chunk, DocumentState
 from services.llm import astream_text, collect_text
+from shared.frames import TokenFrame
 
 # A chunk that contains the closing tag would end its own wrapper early.
 CLOSING_TAG = re.compile(r"</\s*excerpt", re.IGNORECASE)
@@ -45,19 +49,26 @@ def _excerpts_block(chunks: list[Chunk], language: str) -> str:
 
 
 async def answer(
-    state: DocumentState, config: Optional[RunnableConfig] = None
+    state: DocumentState,
+    config: Optional[RunnableConfig] = None,
+    *,
+    writer: StreamWriter | None = None,
 ) -> dict[str, Any]:
     """Write the cited answer from the excerpts in one streamed call."""
     human_prompt = (
         f"Answer in {LANGUAGE_NAMES[state['language']]}.\n\n"
         f"Question: {state['query']}\n\nExcerpts:\n\n{_excerpts_block(state['chunks'], state['language'])}"
     )
-    text = await collect_text(
-        astream_text(
+
+    async def stream() -> AsyncIterator[str]:
+        async for chunk in astream_text(
             ANSWER_SYSTEM_PROMPT,
             human_prompt,
-            config=config,
+            config=merge_configs(config, {"tags": [TAG_NOSTREAM]}),
             settings=ANSWER_LLM_SETTINGS,
-        )
-    )
-    return {"answer": text}
+        ):
+            if writer is not None:
+                writer(TokenFrame(content=chunk))
+            yield chunk
+
+    return {"answer": await collect_text(stream())}

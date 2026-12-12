@@ -4,40 +4,37 @@ from typing import Any, AsyncIterator
 import pytest
 
 from agents.expert import ask_expert
+from agents.expert.calculation import CalculationDecision
 from agents.expert.state import build_initial_pipeline_state
 from models import Candidate, Source
 from shared.errors import LLMInvocationError, NoSourcesError
+from shared.frames import TokenFrame
 
 expert = importlib.import_module("agents.expert")
 graph_module: Any = importlib.import_module("agents.expert.graph")
 retrieve_module = importlib.import_module("agents.expert.nodes.search_and_fetch")
-answer_module = importlib.import_module("agents.expert.nodes.answer")
+calculation_module = importlib.import_module("agents.expert.calculation")
 llm_module = importlib.import_module("services.llm")
 
 
-def test_graph_has_exactly_two_nodes() -> None:
+@pytest.fixture(autouse=True)
+def skip_calculation(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
+        return CalculationDecision(code=None)
+
+    monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
+
+
+def test_build_graph_returns_the_studio_export() -> None:
+    """Studio and callers must use the same compiled workflow."""
+    # Arrange
+    exported = graph_module.graph
+
     # Act
     compiled = expert.build_graph()
 
     # Assert
-    assert set(compiled.get_graph().nodes) - {"__start__", "__end__"} == {
-        "search_and_fetch",
-        "answer",
-    }
-
-
-def test_graph_is_linear() -> None:
-    # Act
-    edges = {
-        (edge.source, edge.target) for edge in expert.build_graph().get_graph().edges
-    }
-
-    # Assert
-    assert {
-        ("__start__", "search_and_fetch"),
-        ("search_and_fetch", "answer"),
-        ("answer", "__end__"),
-    } <= edges
+    assert compiled is exported
 
 
 @pytest.mark.anyio
@@ -66,15 +63,13 @@ async def test_execution_streams_answer_tokens(
 
     # Act
     chunks = [
-        message
-        async for message, metadata in compiled.astream(
-            state, config=config, stream_mode="messages"
-        )
-        if metadata.get("langgraph_node") == "answer"
+        event.content
+        async for event in compiled.astream(state, config=config, stream_mode="custom")
+        if isinstance(event, TokenFrame)
     ]
 
     # Assert
-    assert "".join(chunk.text for chunk in chunks) == "Hello world."
+    assert "".join(chunks) == "Hello world."
 
 
 @pytest.mark.anyio
@@ -130,11 +125,9 @@ async def test_execution_propagates_llm_failure_after_partial_tokens(
 
     # Act
     with pytest.raises(LLMInvocationError):
-        async for message, metadata in compiled.astream(
-            state, config=config, stream_mode="messages"
-        ):
-            if metadata.get("langgraph_node") == "answer":
-                texts.append(message.text)
+        async for event in compiled.astream(state, config=config, stream_mode="custom"):
+            if isinstance(event, TokenFrame):
+                texts.append(event.content)
 
     # Assert
     # Already-produced chunks are yielded before the exception surfaces, so no

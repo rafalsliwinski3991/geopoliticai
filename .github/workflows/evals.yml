@@ -95,10 +95,10 @@ jobs:
         working-directory: agentic_backend
         run: uv sync --locked --dev
 
-      # The deep expert computes in the code sandbox: start the same Compose
-      # service the stack runs (the dev override publishes it on 127.0.0.1:8100).
+      # Start the Compose sandbox for both expert variants (the dev override
+      # publishes it on 127.0.0.1:8100).
       - name: Start the code sandbox
-        if: startsWith(matrix.eval, 'deep_expert_')
+        if: startsWith(matrix.eval, 'expert_') || startsWith(matrix.eval, 'deep_expert_')
         run: |
           test -f .env || touch .env
           docker compose up -d --build --wait mcp-server

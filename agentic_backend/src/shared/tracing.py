@@ -69,7 +69,7 @@ def init_tracing() -> bool:
 
 
 @contextmanager
-def start_span(name: str) -> Iterator[trace.Span]:
+def start_span(name: str, *, record_exception: bool = True) -> Iterator[trace.Span]:
     """Open a span inside the current LangChain run's span, or the current span.
 
     The OpenInference LangChain tracer never makes its spans current (attaching
@@ -81,6 +81,8 @@ def start_span(name: str) -> Iterator[trace.Span]:
     plain tracer does not. Each span is a `CHAIN`, so Phoenix shows a kind
     instead of `UNKNOWN`. Without a configured provider the span records
     nothing, so tracing still cannot fail a request.
+    Set `record_exception=False` when a chained provider error could contain
+    a private payload; record a typed outcome instead.
     """
     parent = None
     if _initialized:
@@ -91,7 +93,11 @@ def start_span(name: str) -> Iterator[trace.Span]:
     parent_context = trace.set_span_in_context(parent) if parent is not None else None
     tracer = OITracer(trace.get_tracer(TRACER_NAME), config=TraceConfig())
     with tracer.start_as_current_span(
-        name, context=parent_context, openinference_span_kind="chain"
+        name,
+        context=parent_context,
+        openinference_span_kind="chain",
+        record_exception=record_exception,
+        set_status_on_exception=record_exception,
     ) as span:
         yield span
 

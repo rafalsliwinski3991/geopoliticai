@@ -79,8 +79,8 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
 ```text
 orchestrator     START -> supervisor -> tools | END (a chat answer);  tools -> supervisor -> END
                  tools -> END (on run_reporter or run_document)
-expert           START -> search_and_fetch -> answer -> END
-document_handler START -> retrieve -> answer -> END
+expert           entrypoint: search_and_fetch -> assess -> [calculate] -> stream answer
+document_handler entrypoint: retrieve -> stream answer
 reporter         START -> outline -> gate | END;  gate -> outline | write | END;  write -> END
 deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council_round_2
                       -> tally -> write_analysis -> verify -> END
@@ -159,7 +159,10 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   on failure, emitted as a notice chunk.
 - Expert: exactly three Brave batches (one failing is skipped, all failing is an error), allow-listed
   pages through trafilatura (HTML) or pypdf (PDF, the first pages, dropped when over the
-  size cap), and one streamed model call. It searches with the English `search_query` the orchestrator
+  size cap), then a structured calculation decision and a streamed answer. A null decision skips
+  the sandbox; only the first code error allows one correction. Other failed jobs raise
+  `CalculationFailedError`, and infrastructure failures remain `SandboxUnavailableError`.
+  It searches with the English `search_query` the orchestrator
   passes (the user's question, translated when it was Polish); the answer stays in the user's language.
 - Deep expert: a `deepagents` agent built per turn, never at import. It searches through
   `services/web_search.py` with `EXPERT_SOURCES` and revises under deepagents' `RubricMiddleware`, whose grader
@@ -207,15 +210,16 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   and replaces any earlier document in one transaction; a user holds at most `MAX_DOCUMENTS_PER_USER`
   and may upload `UPLOAD_LIMIT_REQUESTS` files an hour. `DELETE` on the same path removes it and ends
   the mode. `GET` on a thread returns the document's name in `document`.
-- Stream `custom`, `updates`, and `messages` with `subgraphs=True`; nodes emit `shared.frames.ProgressFrame`
-  and `shared.frames.NoticeEvent` through a `StreamWriter`. Read custom events from every namespace (a subgraph's arrive under the child's)
+- Stream `custom`, `updates`, and `messages` with `subgraphs=True`; workflows emit `shared.frames.ProgressFrame`,
+  `shared.frames.NoticeEvent`, and `shared.frames.TokenFrame` through a `StreamWriter`. Read custom events from every namespace (a subgraph's arrive under the child's)
   and `updates` from the root only.
-- Answer text streams from the AI messages of `api.stream.ANSWER_NODES` (`answer`, `supervisor`, `write`); the
-  supervisor returns a chat answer whole. The reporter's refusal, cancel, and revision-cap paths, the deep
+- Expert and document answers stream custom `TokenFrame`s and tag their model streams `TAG_NOSTREAM`.
+  Other streamed text comes from the AI messages of `api.stream.ANSWER_NODES` (`supervisor`, `write`);
+  the supervisor returns a chat answer whole. The reporter's refusal, cancel, and revision-cap paths, the deep
   expert, and the forecaster deliver their answer whole as a `notice` event instead. The reporter's
   `outline`/`gate`, the deep expert, the forecaster, and `tools` may never join `ANSWER_NODES` (the text
   would print twice); the supervisor's footer starts with `shared.config.FOOTER_PREFIX` and is skipped. No
-  forecaster node may be named `answer`, `supervisor`, or `write`.
+  forecaster node may be named `supervisor` or `write`.
 
 ## Quota
 

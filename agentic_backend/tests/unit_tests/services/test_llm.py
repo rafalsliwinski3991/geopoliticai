@@ -145,6 +145,22 @@ async def test_ainvoke_structured_wraps_provider_failure(
 
 
 @pytest.mark.anyio
+async def test_structured_client_setup_failure_is_a_pipeline_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Client construction failures must use the structured-call error contract."""
+    # Arrange
+    def fail(settings: LLMSettings) -> ChatOpenAI:
+        raise RuntimeError("Client setup failed")
+
+    monkeypatch.setattr(llm, "_build_structured_client", fail)
+
+    # Act + Assert
+    with pytest.raises(LLMInvocationError, match="Structured model call failed\\."):
+        await llm.ainvoke_structured("system", [], _Result)
+
+
+@pytest.mark.anyio
 async def test_ainvoke_structured_is_tagged_nostream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
