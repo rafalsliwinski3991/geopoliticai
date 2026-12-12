@@ -89,13 +89,10 @@ class LLMSettings:
     """
 
     model: str = "gpt-4o-mini"
-    temperature: float = 0.0
+    temperature: float | None = 0.0
     timeout_seconds: float = 60.0
     max_output_tokens: int = 16_384
-    # OpenAI reasoning effort for the models that take it (o*, gpt-5*). None
-    # keeps the API default and is what every existing call site means: only an
-    # agent that drives its own tool loop sets this, where per-turn latency is
-    # the wall-clock budget (smoke run 2026-09-29).
+    # None leaves reasoning effort at the provider's default.
     reasoning_effort: str | None = None
 
 

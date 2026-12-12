@@ -320,7 +320,9 @@ def fake_backend(profile: LatencyProfile) -> Iterator[InMemoryWebDb]:
     """
     db = InMemoryWebDb(delay=profile.db)
 
-    def build_model(settings: LLMSettings) -> FakeChatModel:
+    def build_model(
+        settings: LLMSettings, *, use_responses_api: bool | None = None
+    ) -> FakeChatModel:
         return FakeChatModel(
             first_token_delay=profile.llm_first_token,
             per_token_delay=profile.llm_per_token,

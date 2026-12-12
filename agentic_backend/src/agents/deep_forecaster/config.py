@@ -12,10 +12,10 @@ from dataclasses import dataclass
 from shared.config import LLMSettings
 
 # The research lead and its scouts run a self-driven tool loop, where per-turn
-# latency is the budget. gpt-5* accepts only temperature 1.0.
+# latency is the budget.
 RESEARCH_LLM_SETTINGS = LLMSettings(
-    model="gpt-5-mini",
-    temperature=1.0,
+    model="gpt-5.4-mini",
+    temperature=None,
     timeout_seconds=120.0,
     max_output_tokens=16_384,
     reasoning_effort="low",
@@ -26,8 +26,8 @@ RESEARCH_LLM_SETTINGS = LLMSettings(
 # choosing the paragraphs is why it gets 120 s, not 90 (user decision
 # 2026-10-01). The timeout equals `LIMITS.claims_seconds`.
 CLAIMS_LLM_SETTINGS = LLMSettings(
-    model="gpt-5-mini",
-    temperature=1.0,
+    model="gpt-5.4-mini",
+    temperature=None,
     timeout_seconds=120.0,
     max_output_tokens=8_192,
     reasoning_effort="low",
@@ -35,8 +35,8 @@ CLAIMS_LLM_SETTINGS = LLMSettings(
 
 # The analysis the reader sees, from the claims, the tally and every source.
 WRITE_LLM_SETTINGS = LLMSettings(
-    model="gpt-5-mini",
-    temperature=1.0,
+    model="gpt-5.4-mini",
+    temperature=None,
     timeout_seconds=150.0,
     max_output_tokens=16_384,
     reasoning_effort="low",
@@ -116,8 +116,7 @@ class ForecastLimits:
     `max_sources` bounds what the claims drafter and the writer read: 40
     pages of at most 20,000 characters is ~200k tokens at ~4 characters per
     token; a denser language at ~3 characters per token reaches ~267k, still
-    under gpt-5-mini's 272,000-token input limit (OpenAI, "Introducing GPT-5
-    for developers").
+    under GPT-5.4 mini's 272,000-token input limit.
     `max_sources` was doubled so the forecast shows its full potential (user
     decision 2026-10-19); production had used 15-20 of 20 pages in every run.
     `max_searches` was doubled with it, then cut to 10 to spend fewer Brave

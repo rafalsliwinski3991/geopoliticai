@@ -29,17 +29,18 @@ def _build_client(settings: LLMSettings) -> ChatOpenAI:
         timeout=settings.timeout_seconds,
         max_retries=DEFAULT_MAX_RETRIES,
         streaming=True,
+        reasoning_effort=settings.reasoning_effort,
     )
 
 
-def _build_structured_client(settings: LLMSettings) -> ChatOpenAI:
+def _build_structured_client(
+    settings: LLMSettings, *, use_responses_api: bool | None = None
+) -> ChatOpenAI:
     """Return a non-streaming client for one structured-output call.
 
     `streaming=True` would make even `ainvoke` stream internally, which puts
     the router's own tool-call chunks into any `stream_mode="messages"`
     consumer. This call is never the user's answer, so it never streams.
-    `reasoning_effort` passes through for the reasoning models that take it;
-    None (every existing call site) leaves the API default untouched.
     """
     return ChatOpenAI(
         model=settings.model,
@@ -49,6 +50,9 @@ def _build_structured_client(settings: LLMSettings) -> ChatOpenAI:
         max_retries=DEFAULT_MAX_RETRIES,
         streaming=False,
         reasoning_effort=settings.reasoning_effort,
+        use_responses_api=use_responses_api,
+        store=False if use_responses_api else None,
+        include=["reasoning.encrypted_content"] if use_responses_api else None,
     )
 
 
@@ -59,7 +63,14 @@ def build_chat_model(settings: LLMSettings) -> ChatOpenAI:
     rather than a call through this module. Non-streaming for the same reason
     as `_build_structured_client`: none of these calls is the user's answer.
     """
-    return _build_structured_client(settings)
+    # GPT-5.4 mini rejects tools with active reasoning on Chat Completions.
+    # Keep tool loops stateless and replay encrypted reasoning with tool results.
+    needs_responses = (
+        settings.model == "gpt-5.4-mini" or settings.model.startswith("gpt-5.4-mini-")
+    ) and settings.reasoning_effort not in (None, "none")
+    return _build_structured_client(
+        settings, use_responses_api=True if needs_responses else None
+    )
 
 
 async def astream_messages(

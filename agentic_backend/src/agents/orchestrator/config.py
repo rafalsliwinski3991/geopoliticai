@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from shared.config import LLMSettings
 
-# gpt-5* accepts only temperature 1.0; langchain-openai drops any other value
-# (see `agents/reporter/config.py`), so both settings say 1.0.
 # The supervisor also answers chat turns, so it keeps the 4_096-token ceiling
 # the retired chat branch had: a sourceless answer of sixteen thousand tokens
 # is a bug. Reasoning tokens count against both ceilings on a reasoning model,
@@ -17,17 +15,17 @@ from shared.config import LLMSettings
 # The footer's 250 once left an empty reply (the reasoning used them all) and
 # the static English menu shipped to a Polish user.
 SUPERVISOR_LLM_SETTINGS: LLMSettings = LLMSettings(
-    model="gpt-5-mini",
-    temperature=1.0,
+    model="gpt-5.4-mini",
+    temperature=None,
     max_output_tokens=4_096,
-    reasoning_effort="low",
+    reasoning_effort="none",
 )
 
 FOOTER_LLM_SETTINGS: LLMSettings = LLMSettings(
-    model="gpt-5-mini",
-    temperature=1.0,
+    model="gpt-5.4-mini",
+    temperature=None,
     max_output_tokens=2_000,
-    reasoning_effort="minimal",
+    reasoning_effort="none",
 )
 
 # A chat turn is two messages and a research turn four (the user message, the
