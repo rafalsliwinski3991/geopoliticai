@@ -1081,7 +1081,9 @@ async def test_an_old_turn_is_refused_before_work_starts(
 
     # Assert
     assert response.status_code == 410
-    assert response.json() == {"detail": "This action is unavailable."}
+    assert response.json() == {
+        "detail": "This conversation is read-only. Start a new conversation to continue."
+    }
     assert quota.calls == []
 
 

@@ -366,7 +366,10 @@ async def run_pipeline_stream_endpoint(
                 status_code=403, detail="That conversation is not yours."
             )
         if cutoff is not None and created_at < cutoff:
-            raise HTTPException(status_code=410, detail="This action is unavailable.")
+            raise HTTPException(
+                status_code=410,
+                detail="This conversation is read-only. Start a new conversation to continue.",
+            )
 
     async def _generate() -> AsyncGenerator[str, None]:
         parts: list[str] = []
