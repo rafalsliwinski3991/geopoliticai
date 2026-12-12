@@ -3,6 +3,7 @@ import os
 from collections.abc import Callable, Iterator
 
 import pytest
+from openinference.instrumentation import TraceConfig
 from openinference.instrumentation.langchain import LangChainInstrumentor
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -46,7 +47,14 @@ def phoenix_spans(
     from shared import tracing
 
     instrumentor = LangChainInstrumentor()
-    instrumentor.instrument(tracer_provider=trace.get_tracer_provider())
+    instrumentor.instrument(
+        tracer_provider=trace.get_tracer_provider(),
+        config=TraceConfig(
+            hide_llm_invocation_parameters=True,
+            hide_inputs=True,
+            hide_outputs=True,
+        ),
+    )
     monkeypatch.setattr(tracing, "_initialized", True)
     try:
         yield captured_spans

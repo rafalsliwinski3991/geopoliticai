@@ -276,6 +276,31 @@ async def test_phoenix_shows_each_model_call_under_the_step_that_made_it(
 
 
 @pytest.mark.anyio
+async def test_phoenix_keeps_calculation_spans_without_private_payloads(
+    monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
+) -> None:
+    """Model spans aid diagnosis, but sandbox code and stderr must stay private."""
+    # Arrange
+    ScriptedExpert(monkeypatch, decision=CODE, runs=[SANDBOX_CODE_ERROR, SANDBOX_OK])
+
+    # Act
+    await ask_expert(QUESTION)
+
+    # Assert
+    spans = phoenix_spans.get_finished_spans()
+    span_names = {span.name for span in spans}
+    private_values = (CODE, SANDBOX_CODE_ERROR.stderr, CORRECTED_CODE)
+    leaked = [
+        f"{span.name}:{key}"
+        for span in spans
+        for key, value in (span.attributes or {}).items()
+        if any(private in str(value) for private in private_values)
+    ]
+    assert {"decision_model", "correction_model"} <= span_names
+    assert leaked == []
+
+
+@pytest.mark.anyio
 async def test_a_skipped_calculation_leaves_no_calculate_step(
     monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
 ) -> None:
