@@ -37,8 +37,11 @@ from langchain_core.callbacks import (
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agents.document_handler.nodes.retrieve import RewrittenQuery
+from agents.expert.calculation import CalculationDecision
 from agents.orchestrator import build_graph
 from api import documents, quota, rate_limit, routes, stream
 from api.app import app
@@ -83,22 +86,45 @@ class LatencyProfile:
 class FakeChatModel(BaseChatModel):
     """A chat model that answers from a fixed script after the profile's delay.
 
-    With tools bound it is the supervisor: a query naming `RESEARCH_KEYWORD`
-    becomes a `run_expert` call, anything else a chat answer. Unbound it is
-    every other caller and streams `ANSWER_TEXT`.
+    With tools bound it is the supervisor: document mode calls `run_document`;
+    otherwise `RESEARCH_KEYWORD` selects `run_expert` instead of small talk.
+    Unbound it streams `ANSWER_TEXT`.
     """
 
     first_token_delay: float = 0.0
     per_token_delay: float = 0.0
     tools_bound: bool = False
+    document_bound: bool = False
 
     @property
     def _llm_type(self) -> str:
         return "loadtest-fake"
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
-        """Return a copy that routes like the supervisor; the tools are not read."""
-        return self.model_copy(update={"tools_bound": True})
+        """Return a copy that routes like the supervisor."""
+        return self.model_copy(
+            update={
+                "tools_bound": True,
+                "document_bound": any(tool.name == "run_document" for tool in tools),
+            }
+        )
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> Any:
+        """Script the expert assessment and the document rewrite."""
+
+        async def reply(
+            messages: list[BaseMessage],
+        ) -> CalculationDecision | RewrittenQuery:
+            await asyncio.sleep(self.first_token_delay)
+            if schema is CalculationDecision:
+                return CalculationDecision(code=None)
+            if schema is RewrittenQuery:
+                return RewrittenQuery(
+                    search_query=messages[-1].text, language="en", scope="passages"
+                )
+            raise ValueError(f"No load-test response for {schema}")
+
+        return RunnableLambda(reply)
 
     def _reply(self, messages: list[BaseMessage]) -> AIMessage:
         if not self.tools_bound:
@@ -106,13 +132,13 @@ class FakeChatModel(BaseChatModel):
         query = next(
             (m.text for m in reversed(messages) if isinstance(m, HumanMessage)), ""
         )
-        if RESEARCH_KEYWORD not in query.lower():
+        if not self.document_bound and RESEARCH_KEYWORD not in query.lower():
             return AIMessage(CHAT_ANSWER)
         return AIMessage(
             content="",
             tool_calls=[
                 {
-                    "name": "run_expert",
+                    "name": "run_document" if self.document_bound else "run_expert",
                     "args": {"query": query},
                     "id": f"call-{uuid4().hex}",
                     "type": "tool_call",

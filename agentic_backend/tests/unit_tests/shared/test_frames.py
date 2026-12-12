@@ -97,10 +97,15 @@ def test_a_pause_without_the_revision_counts_is_rejected() -> None:
             NoticeEvent(text="The answer."),
             id="notice dict",
         ),
+        pytest.param(
+            TokenFrame(content="First slice."),
+            TokenFrame(content="First slice."),
+            id="specialist token",
+        ),
     ],
 )
 def test_a_node_event_reads_a_frame_or_a_dict(
-    event: object, expected: ProgressFrame | NoticeEvent
+    event: object, expected: ProgressFrame | NoticeEvent | TokenFrame
 ) -> None:
     """A node writes a frame object and a test fake writes the plain dict; both read as one frame."""
     # Arrange

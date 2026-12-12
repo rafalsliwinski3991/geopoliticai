@@ -804,16 +804,17 @@ async def test_astream_answer_streams_the_answer_of_either_branch(
     §4.18's namespace rule on either branch.
     """
     # Arrange
-    # Arrange
     import importlib
 
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
     from langchain_core.messages import AIMessage
 
+    from agents.expert.calculation import CalculationDecision
     from agents.reporter.state import OutlineDraft
     from models import Candidate, Source
 
     search_module = importlib.import_module("agents.expert.nodes.search_and_fetch")
+    calculation_module = importlib.import_module("agents.expert.calculation")
     supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
     outline_module = importlib.import_module("agents.reporter.nodes.outline")
     llm_module = importlib.import_module("services.llm")
@@ -828,8 +829,12 @@ async def test_astream_answer_streams_the_answer_of_either_branch(
     async def draft(*args: Any, **kwargs: Any) -> OutlineDraft:
         return OutlineDraft(sections=["Section one"], notice="")
 
+    async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
+        return CalculationDecision(code=None)
+
     monkeypatch.setattr(search_module, "search_allowlisted", candidates)
     monkeypatch.setattr(search_module, "fetch_sources", sources)
+    monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
     monkeypatch.setattr(outline_module, "ainvoke_structured", draft)
     monkeypatch.setattr(
         llm_module,

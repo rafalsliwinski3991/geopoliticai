@@ -34,6 +34,16 @@ class LLMInvocationError(PipelineError):
     status: ClassVar[int] = 502
 
 
+class CalculationFailedError(PipelineError):
+    """A sandbox job did not produce the calculation needed for the answer."""
+
+    status: ClassVar[int] = 502
+
+    def __init__(self) -> None:
+        """Report a job failure without exposing sandbox details."""
+        super().__init__("The calculation could not be completed.")
+
+
 class ReportNotPendingError(PipelineError):
     """A resume arrived for a thread with no report awaiting a decision.
 

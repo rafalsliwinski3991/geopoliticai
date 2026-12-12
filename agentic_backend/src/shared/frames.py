@@ -1,6 +1,6 @@
 """The chat stream's frames as typed models, and the one place they are encoded.
 
-Nodes build `ProgressFrame` and `NoticeEvent` and hand them to their
+Nodes build `ProgressFrame`, `NoticeEvent` and `TokenFrame` and hand them to their
 `StreamWriter`; `api/stream.py` builds the rest. `encode_frame` writes
 `json.dumps(model_dump(exclude_none=True))`, which is byte-identical to the
 hand-built dicts it replaced (brainstorm 2026Oct22 Q5): fields are declared in
@@ -72,8 +72,8 @@ class ErrorFrame(BaseModel):
 Frame = ProgressFrame | TokenFrame | PauseFrame | ResultFrame | ErrorFrame
 # A node's custom stream event. Validates a frame object or the plain dict a
 # test fake writes; anything else is not a node event (`api.stream._astream_answer`).
-NODE_EVENT: TypeAdapter[ProgressFrame | NoticeEvent] = TypeAdapter(
-    Annotated[ProgressFrame | NoticeEvent, Field(discriminator="type")]
+NODE_EVENT: TypeAdapter[ProgressFrame | NoticeEvent | TokenFrame] = TypeAdapter(
+    Annotated[ProgressFrame | NoticeEvent | TokenFrame, Field(discriminator="type")]
 )
 
 
