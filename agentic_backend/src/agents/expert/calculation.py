@@ -9,7 +9,7 @@ from time import perf_counter
 
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
-from openinference.instrumentation import suppress_tracing
+from opentelemetry.trace import Status, StatusCode
 from pydantic import BaseModel, ConfigDict
 
 from agents.expert.config import ANSWER_LLM_SETTINGS
@@ -70,17 +70,17 @@ async def choose_calculation(
     with start_span("assess_calculation", record_exception=False) as span:
         span.set_attribute("calculation.model", ANSWER_LLM_SETTINGS.model)
         try:
-            with suppress_tracing():
-                decision = await ainvoke_structured(
-                    CALCULATION_DECISION_PROMPT,
-                    [HumanMessage(prompt)],
-                    CalculationDecision,
-                    config=config,
-                    settings=ANSWER_LLM_SETTINGS,
-                )
+            decision = await ainvoke_structured(
+                CALCULATION_DECISION_PROMPT,
+                [HumanMessage(prompt)],
+                CalculationDecision,
+                config=config,
+                settings=ANSWER_LLM_SETTINGS,
+            )
             code = None if decision.code is None else _validate_code(decision.code)
         except LLMInvocationError:
             span.set_attribute("calculation.outcome", "invalid_decision")
+            span.set_status(Status(StatusCode.ERROR))
             raise
         span.set_attribute("calculation.outcome", "skip" if code is None else "execute")
         return code
@@ -101,24 +101,23 @@ async def run_calculation(
             if result.outcome == "error":
                 reason = "correction"
                 span.set_attribute("calculation.retry_reason", "code_error")
-                with suppress_tracing():
-                    correction = await ainvoke_structured(
-                        CALCULATION_CORRECTION_PROMPT,
-                        [
-                            HumanMessage(prompt),
-                            HumanMessage(
-                                delimit_calculation(
-                                    "failed_calculation",
-                                    code=code,
-                                    stderr=result.stderr,
-                                    truncated=result.truncated,
-                                )
-                            ),
-                        ],
-                        CalculationRequest,
-                        config=config,
-                        settings=ANSWER_LLM_SETTINGS,
-                    )
+                correction = await ainvoke_structured(
+                    CALCULATION_CORRECTION_PROMPT,
+                    [
+                        HumanMessage(prompt),
+                        HumanMessage(
+                            delimit_calculation(
+                                "failed_calculation",
+                                code=code,
+                                stderr=result.stderr,
+                                truncated=result.truncated,
+                            )
+                        ),
+                    ],
+                    CalculationRequest,
+                    config=config,
+                    settings=ANSWER_LLM_SETTINGS,
+                )
                 code = _validate_code(correction.code)
                 attempts += 1
                 reason = "sandbox_job"
@@ -140,3 +139,5 @@ async def run_calculation(
             span.set_attribute(
                 "calculation.duration_ms", (perf_counter() - started) * 1000
             )
+            if outcome != "ok":
+                span.set_status(Status(StatusCode.ERROR))

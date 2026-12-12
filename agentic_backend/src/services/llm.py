@@ -123,12 +123,12 @@ async def ainvoke_structured(
     `langgraph/pregel/_messages.py` skips registration for a tagged run.
     """
     payload = [SystemMessage(system_prompt), *messages]
+    chain = (
+        _build_structured_client(settings)
+        .with_structured_output(schema, method="json_schema", strict=True)
+        .with_config(tags=[TAG_NOSTREAM])
+    )
     try:
-        chain = (
-            _build_structured_client(settings)
-            .with_structured_output(schema, method="json_schema", strict=True)
-            .with_config(tags=[TAG_NOSTREAM])
-        )
         result = await chain.ainvoke(payload, config=config)
     except Exception as exc:  # noqa: BLE001 - single provider boundary
         raise LLMInvocationError("Structured model call failed.") from exc

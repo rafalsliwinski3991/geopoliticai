@@ -14,10 +14,9 @@ node returns those records, never the agent's own text.
   returned, all at once, and shows each page's own byline and
   at most `max_shown_chars` of its text.
 
-The allow-list is enforced twice, as for the deep expert: by
-`search_allowlisted` on the narrowed policy and by `fetch_sources`' own check
-on `FORECASTER_SOURCES`. A model can never make the service fetch an
-arbitrary URL.
+The allow-list is enforced twice: by `search_allowlisted` on the narrowed
+policy and by `fetch_sources`' own check on `FORECASTER_SOURCES`. A model can
+never make the service fetch an arbitrary URL.
 """
 
 from __future__ import annotations
@@ -166,7 +165,7 @@ def build_tools(run: ResearchRun) -> list[BaseTool]:
         if profile is None:
             return UNKNOWN_FORECASTER_MESSAGE.format(ids=", ".join(FORECASTERS_BY_ID))
         # Model output: a blank query would fail `services.web_search.build_batch_query`
-        # and surface as a 503 blaming Brave (deep expert, plan v2 row 3), and
+        # and surface as a 503 blaming Brave, and
         # a repeated one would spend a search on results the scout has.
         asked = [query for query in dict.fromkeys(map(_clean_query, queries)) if query]
         if not asked:
@@ -178,7 +177,7 @@ def build_tools(run: ResearchRun) -> list[BaseTool]:
         taken, over_budget = batch[:room], batch[room:]
         # Spent before any request awaits: the tools are `async`, so scouts
         # share one event loop and a parallel scout's batch sees this one's
-        # spend (the deep expert's reservation, plan review).
+        # spend.
         run.searches += len(taken)
         run.forecasters_searched.add(profile.id)
         run.progress(

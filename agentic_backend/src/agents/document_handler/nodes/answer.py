@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, AsyncIterator, Optional
+from typing import AsyncIterator, Optional
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import merge_configs
@@ -52,8 +52,8 @@ async def answer(
     state: DocumentState,
     config: Optional[RunnableConfig] = None,
     *,
-    writer: StreamWriter | None = None,
-) -> dict[str, Any]:
+    writer: StreamWriter = lambda _: None,
+) -> dict[str, str]:
     """Write the cited answer from the excerpts in one streamed call."""
     human_prompt = (
         f"Answer in {LANGUAGE_NAMES[state['language']]}.\n\n"
@@ -67,8 +67,7 @@ async def answer(
             config=merge_configs(config, {"tags": [TAG_NOSTREAM]}),
             settings=ANSWER_LLM_SETTINGS,
         ):
-            if writer is not None:
-                writer(TokenFrame(content=chunk))
+            writer(TokenFrame(content=chunk))
             yield chunk
 
     return {"answer": await collect_text(stream())}

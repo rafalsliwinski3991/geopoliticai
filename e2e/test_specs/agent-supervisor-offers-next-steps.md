@@ -11,5 +11,6 @@
 - The answer is not empty and shows no error bubble.
 - The answer ends with a "What next?" footer.
 - The footer names turn costs: it contains "research turn".
+- The footer does not offer a separate deep research agent.
 - The streamed progress includes "Searching and reading sources...", so the expert ran before the footer.
 - The meter shows 1 more used than before the question: the footer itself costs nothing.

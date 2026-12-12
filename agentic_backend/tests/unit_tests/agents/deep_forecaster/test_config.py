@@ -16,10 +16,15 @@ def test_the_step_budgets_leave_slack_under_the_wall() -> None:
     assert LIMITS.wall_seconds < 15 * 60
 
 
-def test_the_research_lead_uses_the_deep_expert_budget() -> None:
+def test_the_research_lead_uses_its_configured_model() -> None:
+    # Arrange
+    settings = RESEARCH_LLM_SETTINGS
+
+    # Act
+    actual = (settings.model, settings.reasoning_effort)
+
     # Assert
-    assert RESEARCH_LLM_SETTINGS.model == "gpt-5-mini"
-    assert RESEARCH_LLM_SETTINGS.reasoning_effort == "low"
+    assert actual == ("gpt-5-mini", "low")
 
 
 def test_the_write_call_times_out_with_its_step() -> None:

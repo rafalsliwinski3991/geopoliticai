@@ -11,9 +11,8 @@ from dataclasses import dataclass
 
 from shared.config import LLMSettings
 
-# The research lead and its scouts: the deep expert's model and effort, for its
-# reason (a self-driven tool loop, where per-turn latency is the budget; see
-# `agents/deep_expert/config.py`). gpt-5* accepts only temperature 1.0.
+# The research lead and its scouts run a self-driven tool loop, where per-turn
+# latency is the budget. gpt-5* accepts only temperature 1.0.
 RESEARCH_LLM_SETTINGS = LLMSettings(
     model="gpt-5-mini",
     temperature=1.0,

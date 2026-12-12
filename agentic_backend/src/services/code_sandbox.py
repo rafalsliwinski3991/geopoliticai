@@ -2,7 +2,7 @@
 
 A run that fails inside the sandbox (a bug, a timeout, out of memory, a refusal)
 is a normal `CodeRun` the model can act on. An unreachable sandbox, a server
-fault (`isError`), or a malformed result raises (brainstorm Q13): a deep turn
+fault (`isError`), or a malformed result raises (brainstorm Q13): an expert
 never answers with numbers it meant to compute and could not.
 """
 
@@ -73,7 +73,7 @@ async def run_code(code: str) -> CodeRun:
     # does everything raised inside the session, nested in a second group: the
     # RuntimeError the mcp 1.x client raises when structured output fails its
     # schema included (verified against mcp 1.30 / adapters 0.3.2).
-    # CancelledError (the deep expert's wall cap) is deliberately not caught.
+    # Cancellation from a caller's wall cap is deliberately not caught.
     except (
         OSError,
         TimeoutError,

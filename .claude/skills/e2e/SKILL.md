@@ -25,8 +25,8 @@ Rules that hold in every subcommand:
 - No AI judging of answer content. Assertions are shape checks: the answer is not empty, it contains at least
   one link, no error bubble is shown, plus what the spec's expected results say about visible structure.
 - Every turn spends the test user's daily research units (`DAILY_RESEARCH_TURNS` in
-  `agentic_backend/src/shared/config.py`): a chat turn 1, a deep turn `DEEP_RESEARCH_TURN_COST`, a forecast
-  `FORECAST_TURN_COST`. Read the numbers there; never restate them.
+  `agentic_backend/src/shared/config.py`): chat is free, ordinary research costs one unit, and a forecast
+  costs `FORECAST_TURN_COST`. Read the number there; never restate it.
 
 ## Preflight (every subcommand)
 
@@ -59,10 +59,10 @@ Rules that hold in every subcommand:
      report shows it;
    - the copied lines, with `http://localhost:8082` stripped to relative paths (`baseURL` supplies it);
    - waits as `toBeVisible({ timeout: ANSWER_TIMEOUT_MS })` and `toHaveCount(0, { timeout: ANSWER_TIMEOUT_MS })`
-     with `ANSWER_TIMEOUT_MS = 150_000`; at most two such waits per turn. A deep turn delivers its answer
-     once, at the end, after up to 480 s, so its answer wait uses `DEEP_ANSWER_TIMEOUT_MS = 500_000`;
-   - when the test's waits add up to more than the config's 330 s test timeout (two turns, or one deep
-     turn), call `test.setTimeout(<sum of the waits> + 30_000)` first;
+     with `ANSWER_TIMEOUT_MS = 150_000`; at most two such waits per turn. A forecast delivers its answer
+     once, at the end, so use the forecast wait defined by the forecast spec;
+   - when the test's waits add up to more than the config's 330 s test timeout,
+     call `test.setTimeout(<sum of the waits> + 30_000)` first;
    - never `waitForLoadState('networkidle')` (Playwright marks it discouraged for tests): wait on a web
      assertion for the settled UI instead, such as the sidebar list or the quota meter;
    - one assertion per expected result, with role-and-name locators (`exact: true`); select the newest answer

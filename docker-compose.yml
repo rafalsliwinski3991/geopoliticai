@@ -40,7 +40,7 @@ services:
   # Runs model-written Python (README, "Code sandbox"). No env_file: it holds no
   # secret. Only on `sandbox`, so its code cannot reach Phoenix, Postgres,
   # web-backend, the host, or the internet. agentic-backend does not wait for it:
-  # a broken sandbox fails deep turns that compute, never the site; `up --wait`
+  # a broken sandbox fails expert calculations, never the site; `up --wait`
   # still fails a deploy when it is unhealthy.
   mcp-server:
     build: ./mcp_server

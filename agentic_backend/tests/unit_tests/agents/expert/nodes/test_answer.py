@@ -106,7 +106,7 @@ async def test_calculation_is_passed_as_bounded_untrusted_data(
     )
 
     # Act
-    result = await answer_module.answer(state, calculation=calculation)
+    result = await answer_module.answer({**state, "calculation": calculation})
 
     # Assert
     assert result == {"answer": "The total is 5."}

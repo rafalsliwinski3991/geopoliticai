@@ -4,6 +4,8 @@ import types
 from typing import Any
 
 import pytest
+from openinference.instrumentation import TraceConfig
+from openinference.instrumentation.langchain import LangChainInstrumentor
 from openinference.semconv.trace import SpanAttributes
 from opentelemetry import context as otel_context
 from opentelemetry import trace
@@ -14,14 +16,21 @@ from shared import tracing
 
 def _install_fake_phoenix_otel(
     monkeypatch: pytest.MonkeyPatch, register: object
-) -> None:
+) -> list[dict[str, object]]:
     """Stub sys.modules so tests don't require the real package installed."""
+    instrumentor_calls: list[dict[str, object]] = []
     otel_module = types.ModuleType("phoenix.otel")
     otel_module.register = register  # type: ignore[attr-defined]
     phoenix_module = types.ModuleType("phoenix")
     phoenix_module.otel = otel_module  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "phoenix", phoenix_module)
     monkeypatch.setitem(sys.modules, "phoenix.otel", otel_module)
+    monkeypatch.setattr(
+        LangChainInstrumentor,
+        "instrument",
+        lambda _self, **kwargs: instrumentor_calls.append(kwargs),
+    )
+    return instrumentor_calls
 
 
 def test_init_tracing_noop_when_endpoint_unset(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,7 +51,13 @@ def test_init_tracing_registers_once(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setenv("PHOENIX_PROJECT_NAME", "test-project")
     calls: list[dict[str, object]] = []
-    _install_fake_phoenix_otel(monkeypatch, lambda **kwargs: calls.append(kwargs))
+    provider = object()
+
+    def register(**kwargs: object) -> object:
+        calls.append(kwargs)
+        return provider
+
+    instrumentor_calls = _install_fake_phoenix_otel(monkeypatch, register)
     # Act
     first = tracing.init_tracing()
     second = tracing.init_tracing()
@@ -55,9 +70,16 @@ def test_init_tracing_registers_once(monkeypatch: pytest.MonkeyPatch) -> None:
             "project_name": "test-project",
             "batch": True,
             "protocol": "http/protobuf",
-            "auto_instrument": True,
+            "auto_instrument": False,
         }
     ]
+    assert len(instrumentor_calls) == 1
+    assert instrumentor_calls[0]["tracer_provider"] is provider
+    config = instrumentor_calls[0]["config"]
+    assert isinstance(config, TraceConfig)
+    assert config.hide_llm_invocation_parameters is True
+    assert config.hide_inputs is True
+    assert config.hide_outputs is True
 
 
 def test_init_tracing_defaults_the_project_to_geopoliticai_expert(

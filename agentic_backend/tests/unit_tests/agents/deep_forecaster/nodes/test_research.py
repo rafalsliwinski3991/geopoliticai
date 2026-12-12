@@ -305,7 +305,7 @@ async def test_the_lead_gets_the_question_and_no_checkpointer(
 async def test_build_research_agent_wires_the_recorded_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Records `create_deep_agent`'s kwargs, as `deep_expert/test_graph.py:131` does."""
+    """Records the options passed to the forecaster's deepagents lead."""
     # Arrange
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     recorded: dict[str, Any] = {}
@@ -715,37 +715,6 @@ async def test_the_profile_applies_to_the_real_build_chat_model(
     # Assert
     assert "- scout:" in task.description
     assert "- general-purpose:" not in task.description
-
-
-@pytest.mark.anyio
-async def test_the_lead_profile_leaves_the_deep_experts_helper_in_place(
-    monkeypatch: pytest.MonkeyPatch, events: list[object]
-) -> None:
-    """The lead's profile is process-wide and keyed by `openai:gpt-5-mini`,
-    the deep expert's model too; the comment and CLAUDE.md promise its own
-    `general-purpose` spec survives (deepagents keeps an explicit spec,
-    `deepagents/graph.py:798`), so a test guards it (review thread)."""
-    # Arrange
-    monkeypatch.setenv("OPENAI_API_KEY", "test")
-    from deepagents.profiles.harness.harness_profiles import _HARNESS_PROFILES
-
-    key = research_module.LEAD_PROFILE_KEY
-    previous = _HARNESS_PROFILES.get(key)
-    research_module.register_harness_profile(key, research_module.LEAD_PROFILE)
-    try:
-        from agents.deep_expert.graph import build_graph as build_deep_expert
-        from agents.deep_expert.state import ResearchRun as ExpertRun
-
-        agent = build_deep_expert(ExpertRun(writer=events.append))
-        task = agent.nodes["tools"].bound.tools_by_name["task"]
-        # Assert: the deep expert's own `general-purpose` spec is still offered.
-        assert "- general-purpose:" in task.description
-    finally:
-        # The registry is process-wide; restore it for the other tests.
-        if previous is None:
-            _HARNESS_PROFILES.pop(key, None)
-        else:
-            _HARNESS_PROFILES[key] = previous
 
 
 def _span_by_name(captured: InMemorySpanExporter, name: str) -> ReadableSpan:

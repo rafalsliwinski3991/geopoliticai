@@ -17,9 +17,9 @@ dependencies = [
     # 1.2 is the first line compatible with langgraph-sdk>=0.4.4 (POLI-10);
     # it also raises the langchain-core floor to 1.4.7 through its own metadata.
     "langgraph>=1.2,<1.3",
-    # The deep expert (agents/deep_expert/). Pulls langchain, langchain-anthropic
-    # and langchain-google-genai as hard requirements even though only OpenAI is
-    # called; accepted in brainstorm 2026Sep28 Q1. <0.8: RubricMiddleware is @beta.
+    # The deep forecaster's research lead. Pulls langchain, langchain-anthropic
+    # and langchain-google-genai as hard requirements; <0.8: RubricMiddleware
+    # is @beta.
     "deepagents>=0.7.19,<0.8",
     # Imported directly (`TodoListMiddleware`), so declared rather than relied
     # on as a transitive of deepagents.

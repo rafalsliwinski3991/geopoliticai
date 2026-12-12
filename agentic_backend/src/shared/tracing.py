@@ -15,6 +15,9 @@ from contextlib import contextmanager
 
 from openinference.instrumentation import OITracer, TraceConfig
 from openinference.instrumentation.langchain import (
+    LangChainInstrumentor,
+)
+from openinference.instrumentation.langchain import (
     get_current_span as get_langchain_span,
 )
 from openinference.semconv.trace import SpanAttributes
@@ -40,7 +43,8 @@ def init_tracing() -> bool:
     its header from `PHOENIX_CLIENT_HEADERS`, which `phoenix.otel` reads itself.
     Spans export in batches from a background thread: the CI evals send them
     over the internet to the VPS, where one blocking request per span would
-    stall the event loop and eat into the agents' wall caps.
+    stall the event loop and eat into the agents' wall caps. LangChain spans
+    retain model metadata while redacting payloads and invocation parameters.
     """
     global _initialized
     if _initialized:
@@ -52,14 +56,22 @@ def init_tracing() -> bool:
     try:
         from phoenix.otel import register
 
-        register(
+        tracer_provider = register(
             endpoint=endpoint,
             project_name=os.getenv("PHOENIX_PROJECT_NAME", DEFAULT_PROJECT_NAME),
             batch=True,
             # Stated, not inferred: phoenix.otel infers HTTP only from a path of
             # exactly `/v1/traces`, and the VPS endpoint is `/phoenix/v1/traces`.
             protocol="http/protobuf",
-            auto_instrument=True,
+            auto_instrument=False,
+        )
+        LangChainInstrumentor().instrument(
+            tracer_provider=tracer_provider,
+            config=TraceConfig(
+                hide_llm_invocation_parameters=True,
+                hide_inputs=True,
+                hide_outputs=True,
+            ),
         )
     except Exception as exc:
         logger.warning("Tracing disabled: %s", exc)

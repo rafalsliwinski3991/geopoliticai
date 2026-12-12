@@ -47,10 +47,6 @@ MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
 MAX_DOCUMENT_PAGES = 500
 MAX_DOCUMENT_CHUNKS = 1_500
 MAX_DOCUMENTS_PER_USER = 5
-# A deep-expert turn costs roughly 10-30x an expert turn, so it spends this many
-# units from both counters (brainstorm 2026Sep28 Q3; review decision 2026Sep30:
-# 10, not 5, keeps one deep turn from crowding out an expert user's whole day).
-DEEP_RESEARCH_TURN_COST = 10
 # A forecast (agents/deep_forecaster/) spends this many of a user's daily units:
 # research over the forecasters' sites, a 7-member council voting twice, and up to 14 minutes
 # of wall time (brainstorm 2026Sep30 Q22, Q25). Follow-ups are ordinary turns.

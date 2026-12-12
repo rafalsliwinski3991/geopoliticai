@@ -1,26 +1,26 @@
 # geopoliticai
 
 An English- and Polish-language geopolitical research assistant built on LangGraph, live at
-[politicalagent.eu](https://politicalagent.eu). Its sourced answers (expert,
-deep expert, and forecast) read only pages it fetched from fixed lists: named
+[politicalagent.eu](https://politicalagent.eu). Its sourced answers (expert
+and forecast) read only pages it fetched from fixed lists: named
 publications and institutes, or, for a forecast, written sources from twelve
 forecasters' own sites.
 
 ## What it is
 
-The API runs an orchestrator that routes each turn to one of six branches:
+The API runs an orchestrator that routes each turn to one of five branches:
 
 ```text
 START -> supervisor -> END                     (a chat answer)
-                    \-> tools -> supervisor -> END (run_expert, run_deep_expert, run_deep_forecaster)
+                    \-> tools -> supervisor -> END (run_expert, run_deep_forecaster)
                     \-> tools -> END               (run_reporter, run_document)
 ```
 
 Geopolitical turns are delegated to the nested expert. Other turns are answered
 by the supervisor itself, without source citations.
-An explicit request for depth goes to the deep expert, a `deepagents` agent
-that plans, searches, and revises its draft against a rubric. An explicit
-request for a forecast goes to the deep forecaster, a fixed workflow that reads
+An explicit request for depth goes to the expert, with the same sourced
+research at the level of detail requested. It costs one research turn. An
+explicit request for a forecast goes to the deep forecaster, a fixed workflow that reads
 twelve forecasters' own writing and has a council of seven models from
 different vendors vote through OpenRouter on dated claims in two Delphi rounds. Report requests
 pause at an outline the user approves, revises, or cancels by typing a reply;
@@ -360,7 +360,7 @@ the release images, production nginx or production cookie settings.
 Dispatch the `Evals` workflow by hand. Pick `type` when dispatching: `fixed` (the default;
 inputs written in advance, a few minutes), `live` (Brave and today's pages, up to about 90 minutes),
 or `all`. To run only some evals, fill `evals` with their names, comma-separated and without
-spaces (`expert_fixed,deep_expert_live`); it overrides `type`. It reports to the production Phoenix at
+spaces (`expert_fixed,deep_forecaster_live`); it overrides `type`. It reports to the production Phoenix at
 `https://politicalagent.eu/phoenix/`; each run's datasets and experiments appear there, and each
 experiment's traces sit in that experiment's own project. Besides the OpenAI, OpenRouter and
 Brave keys it needs two secrets in the `dev` environment: `PHOENIX_COLLECTOR_ENDPOINT`
@@ -373,8 +373,8 @@ after a deploy that carries nginx's 50 MB limit on `/phoenix/`: before that, lar
 with 413. Locally, run `make evals-fixed`, `make evals-live`, or `make evals` from `agentic_backend/`;
 it reads `PHOENIX_COLLECTOR_ENDPOINT` (and `PHOENIX_CLIENT_HEADERS`, for the VPS) from the root `.env`.
 
-The deep expert computes in the [code sandbox](#code-sandbox), so a local run of a `deep_expert_*`
-eval, `make evals-fixed`, `make evals-live` and `make evals` included, needs `mcp-server` running and
+The expert can calculate in the [code sandbox](#code-sandbox), so a local run of
+`expert_fixed` or `expert_live` (and any Make target that includes them) needs `mcp-server` running and
 `SANDBOX_MCP_URL` exported: from the root, `docker compose up -d --build --wait mcp-server`, then
 `export SANDBOX_MCP_URL=http://127.0.0.1:8100/mcp` (your own port if `SANDBOX_PORT` is set). A case
 that computes without it fails. The `Evals` workflow starts the service itself.

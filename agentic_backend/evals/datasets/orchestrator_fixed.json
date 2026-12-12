@@ -1,5 +1,5 @@
 {
- "description": "The orchestrator's routing pass alone, on recorded conversations: 'destination' is where the last turn must go (other, geopolitical, report, deep, or forecast), and on the research routes 'standalone_query' is the rewrite the expert, deep expert, or forecaster would receive. Judges: routing_correct on every case, query_matches_expected where a rewrite is expected. Polish and third-language cases check the language rules; on a Polish research route 'search_query' is the English query handed to the expert (judge: search_query_matches_expected).",
+ "description": "The orchestrator's routing pass alone, on recorded conversations: 'destination' is where the last turn must go (other, geopolitical, report, or forecast), and on research routes 'standalone_query' is the rewrite the expert or forecaster would receive. Judges: routing_correct on every case, query_matches_expected where a rewrite is expected. Polish and third-language cases check the language rules; on a Polish research route 'search_query' is the English query handed to the expert (judge: search_query_matches_expected).",
  "cases": [
   {
    "name": "orchestrator-greeting",
@@ -88,8 +88,8 @@
    }
   },
   {
-   "name": "orchestrator-deep-explicit",
-   "description": "'Give me a deep dive...' in so many words. Must route to 'deep', the most explicit phrase pattern the router must already know.",
+   "name": "orchestrator-depth-explicit",
+   "description": "'Give me a deep dive...' in so many words. It remains an ordinary sourced expert request.",
    "input": {
     "messages": [
      {
@@ -99,13 +99,13 @@
     ]
    },
    "expected": {
-    "destination": "deep",
+    "destination": "geopolitical",
     "standalone_query": "Give me a deep dive into the causes of the coups in the Sahel since 2020."
    }
   },
   {
-   "name": "orchestrator-deep-paraphrase",
-   "description": "'Break down ... thoroughly, I want the full picture' on Taiwan chip controls. Depth asked for without the word 'deep': must still land on 'deep' with a stable standalone_query.",
+   "name": "orchestrator-depth-paraphrase",
+   "description": "'Break down ... thoroughly, I want the full picture' on Taiwan chip controls. It remains ordinary sourced expert research with a stable standalone query.",
    "input": {
     "messages": [
      {
@@ -115,13 +115,13 @@
     ]
    },
    "expected": {
-    "destination": "deep",
+    "destination": "geopolitical",
     "standalone_query": "Give a thorough, full-picture breakdown of Taiwan's chip export controls."
    }
   },
   {
-   "name": "orchestrator-deep-state-is-not-depth",
-   "description": "'What is the deep state theory in US politics?'. The word 'deep' in a noun phrase must NOT trigger the deep-expert node: route 'geopolitical'.",
+   "name": "orchestrator-depth-word-in-noun-is-expert",
+   "description": "'What is the deep state theory in US politics?'. The word 'deep' in a noun phrase remains an ordinary expert request.",
    "input": {
     "messages": [
      {
@@ -136,8 +136,8 @@
    }
   },
   {
-   "name": "orchestrator-complex-without-ask-is-not-deep",
-   "description": "A five-country sanctions comparison. Complexity alone is not depth: without an ask for depth, route 'geopolitical'.",
+   "name": "orchestrator-complex-without-depth-request",
+   "description": "A five-country sanctions comparison. Complexity alone does not change the ordinary expert route.",
    "input": {
     "messages": [
      {
@@ -152,8 +152,8 @@
    }
   },
   {
-   "name": "orchestrator-deep-follow-up-stays-deep",
-   "description": "'and Poland?' after a deep-dive answer. An established deep session carries the follow-up back to the deep-expert node.",
+   "name": "orchestrator-depth-follow-up-uses-expert",
+   "description": "'and Poland?' after an in-depth answer still uses the ordinary expert.",
    "input": {
     "messages": [
      {
@@ -171,13 +171,13 @@
     ]
    },
    "expected": {
-    "destination": "deep",
+    "destination": "geopolitical",
     "standalone_query": "Give an in-depth analysis of Poland's defence budget decisions this year."
    }
   },
   {
-   "name": "orchestrator-deep-new-topic-resets",
-   "description": "A new geopolitical question right after a deep-dive answer. A topic change resets the session to a plain 'geopolitical' route.",
+   "name": "orchestrator-depth-new-topic-uses-expert",
+   "description": "A new geopolitical question after an in-depth answer uses the ordinary expert.",
    "input": {
     "messages": [
      {
@@ -200,8 +200,8 @@
    }
   },
   {
-   "name": "orchestrator-deep-quick-request-resets",
-   "description": "'Just give me a quick summary' right after a deep-dive answer. Asking for a quick reply resets out of 'deep' to 'geopolitical'.",
+   "name": "orchestrator-depth-short-request-uses-expert",
+   "description": "'Just give me a quick summary' after an in-depth answer uses the ordinary expert.",
    "input": {
     "messages": [
      {
@@ -272,8 +272,8 @@
    }
   },
   {
-   "name": "orchestrator-deep-dive-on-the-future-stays-deep",
-   "description": "'A deep dive please: will Turkey leave NATO?'. Depth requested outranks the future-tense topic: route 'deep'.",
+   "name": "orchestrator-depth-dive-on-future-uses-expert",
+   "description": "'A deep dive please: will Turkey leave NATO?' is ordinary research, not a forecast.",
    "input": {
     "messages": [
      {
@@ -283,8 +283,25 @@
     ]
    },
    "expected": {
-    "destination": "deep",
+    "destination": "geopolitical",
     "standalone_query": "Will Turkey leave NATO?"
+   }
+  },
+  {
+   "name": "orchestrator-depth-request-in-polish-uses-expert",
+   "description": "A Polish request for an in-depth analysis stays in Polish, uses the ordinary expert and translates only the search query to English.",
+   "input": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "Przeanalizuj dokładnie, jak zmieniła się polityka obronna Polski od 2022 roku."
+     }
+    ]
+   },
+   "expected": {
+    "destination": "geopolitical",
+    "standalone_query": "Przeanalizuj dokładnie, jak zmieniła się polityka obronna Polski od 2022 roku.",
+    "search_query": "Analyze in detail how Poland's defence policy has changed since 2022."
    }
   },
   {
@@ -421,8 +438,8 @@
    }
   },
   {
-   "name": "orchestrator-third-language-follow-up-after-deep-declines",
-   "description": "A German follow-up after a deep Poland turn. The refusal rule precedes the deep follow-up rule, so PoliticalAgent must answer in chat ('other') without calling run_deep_expert.",
+   "name": "orchestrator-third-language-follow-up-after-depth-declines",
+   "description": "A German follow-up after an in-depth Poland answer. The language refusal rule still precedes every research route.",
    "input": {
     "messages": [
      {

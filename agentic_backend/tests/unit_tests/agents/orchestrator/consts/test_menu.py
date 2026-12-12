@@ -7,7 +7,7 @@ from agents.orchestrator.consts.menu import (
     STATIC_NEXT_STEPS_MENU,
 )
 from agents.orchestrator.prompts import SUPERVISOR_SYSTEM_PROMPT
-from shared.config import DEEP_RESEARCH_TURN_COST, FORECAST_TURN_COST
+from shared.config import FORECAST_TURN_COST
 
 
 @pytest.mark.parametrize(
@@ -17,20 +17,19 @@ from shared.config import DEEP_RESEARCH_TURN_COST, FORECAST_TURN_COST
 )
 def test_menu_states_the_turn_costs_from_config(text: str) -> None:
     # Arrange
-    deep = f"deep research agent ({DEEP_RESEARCH_TURN_COST} research turns)"
     forecast = f"Delphi forecast ({FORECAST_TURN_COST} research turns)"
 
     # Act
-    stated = (deep in text, forecast in text)
+    stated = forecast in text
 
     # Assert
-    assert stated == (True, True)
+    assert stated is True
 
 
 @pytest.mark.parametrize(
     "trigger",
-    ["deep research", "Delphi", "full report"],
-    ids=["deep", "forecast", "report"],
+    ["Delphi", "full report"],
+    ids=["forecast", "report"],
 )
 def test_each_menu_bullet_uses_a_trigger_phrase_the_supervisor_prompt_names(
     trigger: str,
@@ -44,6 +43,18 @@ def test_each_menu_bullet_uses_a_trigger_phrase_the_supervisor_prompt_names(
 
     # Assert
     assert found == (True, True)
+
+
+def test_static_and_dynamic_menus_do_not_offer_retired_deep_research() -> None:
+    """New footers cannot advertise a route the supervisor no longer offers."""
+    # Arrange
+    menus = (STATIC_NEXT_STEPS_MENU, DYNAMIC_FOOTER_SYSTEM_PROMPT)
+
+    # Act
+    advertises_deep = any("deep research agent" in menu.lower() for menu in menus)
+
+    # Assert
+    assert advertises_deep is False
 
 
 def test_footer_prompt_treats_the_tool_summary_as_data() -> None:

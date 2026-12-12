@@ -57,10 +57,7 @@ SCOUT_SUBAGENT_NAME = "scout"
 # deepagents adds a default `general-purpose` helper unless the model's
 # harness profile switches it off; without the switch the lead would be
 # offered a helper with none of the research tools. Harness profiles are
-# process-wide and keyed by provider:model, so this one also covers the deep
-# expert's agent (same model); the deep expert passes its own
-# `general-purpose` spec, which deepagents keeps either way
-# (`deepagents/graph.py:798`). `deepagents.profiles` is a beta API (0.7.19;
+# process-wide and keyed by provider:model. `deepagents.profiles` is a beta API (0.7.19;
 # `uv.lock` pins it and an upgrade re-runs `nodes/test_research.py`).
 LEAD_PROFILE_KEY = f"openai:{RESEARCH_LLM_SETTINGS.model}"
 LEAD_PROFILE = HarnessProfile(
@@ -106,9 +103,8 @@ def build_research_agent(run: ResearchRun) -> Any:
             max_searches=LIMITS.max_searches,
             max_sources=LIMITS.max_sources,
         ),
-        # A filesystem middleware of our own replaces the default one, per
-        # agent, so the deep expert (same model) keeps its tools (framework
-        # review, verified on 0.7.19).
+        # A filesystem middleware of our own replaces the default one per
+        # agent, keeping only the explicitly selected file tools.
         middleware=[FilesystemMiddleware(tools=KEPT_FILE_TOOLS)],
         subagents=[
             {
@@ -157,7 +153,7 @@ async def research(
             )
     if not run.sources:
         if run.searches and run.failed_searches == run.searches:
-            # Every Brave request failed: an outage, as the deep expert reports it.
+            # Every Brave request failed: an outage.
             raise SearchUnavailableError("Every search for this forecast failed.")
         raise NoSourcesError(
             "The forecast found no readable writing by the forecasters on this question."

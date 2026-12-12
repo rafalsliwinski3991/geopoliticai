@@ -303,7 +303,6 @@ async def test_supervisor_pass_two_generates_dynamic_footer(
     dynamic_footer_text = (
         "**What next?**\n"
         "- Ask about NATO enhanced Forward Presence in Estonia (0 research turns)\n"
-        "- Explore in depth with the deep research agent (4 research turns)\n"
         "- Generate a Delphi forecast (8 research turns)\n"
         "- Generate a comprehensive report (1 research turn)"
     )
@@ -311,7 +310,6 @@ async def test_supervisor_pass_two_generates_dynamic_footer(
         "\n\n---\n"
         "**What next?**\n"
         "- Ask about NATO enhanced Forward Presence in Estonia (0 research turns)\n"
-        "- Explore in depth with the deep research agent (4 research turns)\n"
         "- Generate a Delphi forecast (8 research turns)\n"
         "- Generate a comprehensive report (1 research turn)"
     )
@@ -427,7 +425,6 @@ async def test_supervisor_rejects_an_empty_chat_answer(
     ("tool_name", "expected_destination"),
     [
         ("run_expert", "geopolitical"),
-        ("run_deep_expert", "deep"),
         ("run_deep_forecaster", "forecast"),
         ("run_reporter", "report"),
     ],
@@ -507,7 +504,7 @@ async def test_supervisor_keeps_only_the_first_of_two_tool_calls(
         "type": "tool_call",
     }
     second = {
-        "name": "run_deep_expert",
+        "name": "run_deep_forecaster",
         "args": {"query": "b"},
         "id": "c2",
         "type": "tool_call",
@@ -735,15 +732,57 @@ def test_each_client_is_built_from_its_own_llm_settings(
 
 
 @pytest.mark.anyio
-async def test_supervisor_hands_the_model_the_deep_history_and_maps_a_deep_call_to_deep(
+@pytest.mark.parametrize(
+    ("query", "search_query"),
+    [
+        (
+            "Give me an in-depth analysis of Germany's defence budget.",
+            "Give me an in-depth analysis of Germany's defence budget.",
+        ),
+        (
+            "Przeanalizuj dogłębnie budżet obronny Niemiec.",
+            "Analyze Germany's defense budget in depth.",
+        ),
+    ],
+    ids=["English depth", "Polish depth"],
+)
+async def test_an_explicit_depth_request_routes_to_expert(
+    monkeypatch: pytest.MonkeyPatch, query: str, search_query: str
+) -> None:
+    """Depth uses the expert in either language, with an English search query."""
+    # Arrange
+    expert_call = {
+        "name": "run_expert",
+        "args": {"query": query, "search_query": search_query},
+        "id": "call_expert_depth",
+        "type": "tool_call",
+    }
+    supervisor_fake = ScriptedChatModel(
+        [AIMessage(content="", tool_calls=[expert_call])]
+    )
+    monkeypatch.setattr(
+        node_module, "_build_supervisor_client", lambda: supervisor_fake
+    )
+
+    # Act
+    result = await supervisor(
+        {"messages": [HumanMessage(query)]}, writer=lambda _: None
+    )
+
+    # Assert
+    system_prompt = supervisor_fake.invocations[0][0].content
+    assert result["destination"] == "geopolitical"
+    assert result["messages"] == [AIMessage(content="", tool_calls=[expert_call])]
+    assert "run_deep_expert" not in system_prompt
+
+
+@pytest.mark.anyio
+async def test_a_depth_follow_up_uses_the_expert_and_preserves_saved_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The model sees the earlier deep turn (answer text, then the new question), and a
-    `run_deep_expert` call routes to destination 'deep'. Whether the model chooses it
-    is the orchestrator eval's job, not this test's.
-    """
+    """A prior depth answer remains readable but does not make the route sticky."""
     # Arrange
-    deep_answer = "German defense analysis [1](https://example.com/ger)."
+    answer = "German defence analysis [1](https://example.com/ger)."
     messages: list[AnyMessage] = [
         HumanMessage("Deep research the defense posture of Germany"),
         AIMessage(
@@ -760,18 +799,20 @@ async def test_supervisor_hands_the_model_the_deep_history_and_maps_a_deep_call_
         ToolMessage(
             content="Deep research synthesized.",
             tool_call_id="call_deep_1",
-            artifact={"text": deep_answer},
+            artifact={"text": answer},
         ),
         AIMessage(f"{FOOTER_PREFIX}**What next?**"),
         HumanMessage("and Poland?"),
     ]
-    deep_call = {
-        "name": "run_deep_expert",
+    expert_call = {
+        "name": "run_expert",
         "args": {"query": "Poland defense posture"},
-        "id": "call_deep_2",
+        "id": "call_expert_2",
         "type": "tool_call",
     }
-    supervisor_fake = ScriptedChatModel([AIMessage(content="", tool_calls=[deep_call])])
+    supervisor_fake = ScriptedChatModel(
+        [AIMessage(content="", tool_calls=[expert_call])]
+    )
     monkeypatch.setattr(
         node_module, "_build_supervisor_client", lambda: supervisor_fake
     )
@@ -783,14 +824,15 @@ async def test_supervisor_hands_the_model_the_deep_history_and_maps_a_deep_call_
     payload = supervisor_fake.invocations[0]
     assert (
         ToolMessage(
-            content=deep_answer,
+            content=answer,
             tool_call_id="call_deep_1",
-            artifact={"text": deep_answer},
+            artifact={"text": answer},
         )
         in payload
     )
     assert payload[-1] == HumanMessage("and Poland?")
-    assert result["destination"] == "deep"
+    assert result["messages"] == [AIMessage(content="", tool_calls=[expert_call])]
+    assert result["destination"] == "geopolitical"
 
 
 DOCUMENT_QUESTION = "What does the contract say about fees?"

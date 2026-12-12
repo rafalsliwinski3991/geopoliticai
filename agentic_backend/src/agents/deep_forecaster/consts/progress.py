@@ -1,8 +1,8 @@
 """Progress copy the deep forecaster emits.
 
-Same rule as `agents/deep_expert/consts/progress.py`: `api.stream._generate`
-forwards these verbatim, so the labels are literals and the templates are
-filled with integers only, never with a query, a name, a title, or a URL.
+`api.stream._generate` forwards these verbatim, so the labels are literals
+and the templates are filled with integers only, never with a query, a name,
+a title, or a URL.
 """
 
 PROGRESS_NODE = "deep_forecaster"
