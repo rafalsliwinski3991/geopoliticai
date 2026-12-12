@@ -9,6 +9,7 @@ from time import perf_counter
 
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
+from opentelemetry.trace import Status, StatusCode
 from pydantic import BaseModel, ConfigDict
 
 from agents.expert.config import ANSWER_LLM_SETTINGS
@@ -66,7 +67,7 @@ async def choose_calculation(
     prompt: str, *, config: RunnableConfig | None = None
 ) -> str | None:
     """Return useful nonblank code or skip the sandbox."""
-    with start_span("assess_calculation") as span:
+    with start_span("assess_calculation", record_exception=False) as span:
         span.set_attribute("calculation.model", ANSWER_LLM_SETTINGS.model)
         try:
             decision = await ainvoke_structured(
@@ -79,6 +80,7 @@ async def choose_calculation(
             code = None if decision.code is None else _validate_code(decision.code)
         except LLMInvocationError:
             span.set_attribute("calculation.outcome", "invalid_decision")
+            span.set_status(Status(StatusCode.ERROR))
             raise
         span.set_attribute("calculation.outcome", "skip" if code is None else "execute")
         return code
@@ -88,7 +90,7 @@ async def run_calculation(
     code: str, prompt: str, *, config: RunnableConfig | None = None
 ) -> Calculation:
     """Run code and allow one correction only for a job's code error."""
-    with start_span("run_calculation") as span:
+    with start_span("run_calculation", record_exception=False) as span:
         started = perf_counter()
         span.set_attribute("calculation.model", ANSWER_LLM_SETTINGS.model)
         outcome = "failed"
@@ -137,3 +139,5 @@ async def run_calculation(
             span.set_attribute(
                 "calculation.duration_ms", (perf_counter() - started) * 1000
             )
+            if outcome != "ok":
+                span.set_status(Status(StatusCode.ERROR))

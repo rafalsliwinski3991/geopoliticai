@@ -413,11 +413,13 @@ async def test_a_failed_step_marks_its_own_spans_as_errors(
     with pytest.raises(error):
         await ask_expert(QUESTION)
     spans = phoenix_spans.get_finished_spans()
-    statuses = {span.name: span.status.status_code for span in spans}
+    spans_by_name = {span.name: span for span in spans}
+    statuses = {name: span.status.status_code for name, span in spans_by_name.items()}
     assert {failed_span: statuses[failed_span], failed_step: statuses[failed_step]} == {
         failed_span: StatusCode.ERROR,
         failed_step: StatusCode.ERROR,
     }
+    assert spans_by_name[failed_span].events == ()
     assert "answer" not in statuses
 
 
