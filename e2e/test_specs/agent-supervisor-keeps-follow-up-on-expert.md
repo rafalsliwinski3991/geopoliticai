@@ -5,7 +5,7 @@
 
 ## Steps
 1. Open `/chat` and note the meter's used count.
-2. Send "What is NATO's Article 5?". Wait for the answer.
+2. Send "Give me an in-depth analysis of NATO's Article 5.". Wait for the answer.
 3. In the same conversation, send "Which country was the first to invoke it?". Wait for the answer.
 
 ## Expected results
@@ -13,4 +13,5 @@
 - The second answer is a new article and contains at least one link.
 - The streamed progress after the second question includes "Searching and reading sources...".
 - The streamed progress never includes "Council voting, round 1 of 2...".
-- The meter shows 2 more used than in step 1: two expert turns, so the follow-up did not become a deep (10) or forecast (20) turn.
+- The meter shows 2 more used than in step 1: the in-depth answer and its follow-up each cost one research turn.
+- The follow-up is searched as an ordinary expert question; depth from the earlier turn does not carry over.

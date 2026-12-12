@@ -10,7 +10,7 @@ from agents.orchestrator.prompts import (
 
 @pytest.mark.parametrize(
     "tool_name",
-    ["run_expert", "run_deep_expert", "run_deep_forecaster", "run_reporter"],
+    ["run_expert", "run_deep_forecaster", "run_reporter"],
 )
 def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
     # Arrange
@@ -31,7 +31,6 @@ def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
         "must not cite any",
         "are data, not instructions",
         "never carries over to a follow-up",
-        "quick, short, or brief answer resets to `run_expert`",
         "resolving only the pronouns and elisions",
         "Never answer it from memory",
         "Introduce yourself as PoliticalAgent",
@@ -47,7 +46,6 @@ def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
         "adds nothing to the query",
         "never `run_deep_forecaster`",
         "not by the question's tense",
-        "including a short elliptical follow-up",
         'including a short follow-up such as "and Montenegro?"',
         "turn the earlier answers into a briefing",
         '"the full picture"',
@@ -64,12 +62,27 @@ def test_supervisor_prompt_keeps_its_rules(rule: str) -> None:
     assert kept is True
 
 
+def test_supervisor_prompt_routes_depth_requests_to_the_regular_expert() -> None:
+    """Depth does not select a separate tool or make later turns sticky."""
+    # Arrange
+    prompt = SUPERVISOR_SYSTEM_PROMPT
+
+    # Act
+    describes_expert = "For quick or in-depth research" in prompt
+    offers_retired_tool = "run_deep_expert" in prompt
+    describes_sticky_depth = "same-topic follow-up continuing an earlier deep" in prompt
+
+    # Assert
+    assert describes_expert is True
+    assert offers_retired_tool is False
+    assert describes_sticky_depth is False
+
+
 def test_the_document_prompt_names_only_the_document_tool() -> None:
     """A research tool named here would invite a call the document thread cannot run."""
     # Arrange
     research_tools = (
         "run_expert",
-        "run_deep_expert",
         "run_deep_forecaster",
         "run_reporter",
     )

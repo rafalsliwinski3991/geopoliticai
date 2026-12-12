@@ -10,7 +10,6 @@ from shared.config import (
     _REPO_ROOT_ENV,
     DAILY_RESEARCH_TURNS,
     DAILY_RESEARCH_TURNS_ALL_USERS,
-    DEEP_RESEARCH_TURN_COST,
     DEFAULT_LLM_SETTINGS,
     FORECAST_TURN_COST,
     MAX_DAILY_REFUND_UNITS,
@@ -224,16 +223,6 @@ def test_forecast_cost_fits_inside_the_daily_quota() -> None:
     )
 
 
-def test_deep_cost_fits_inside_the_daily_quota() -> None:
-    # Assert: pins §4.2's unchecked first-insert branch — the advisory headroom
-    # read and the site ceiling stay safe only while the cost fits both limits.
-    assert (
-        1
-        < DEEP_RESEARCH_TURN_COST
-        <= min(DAILY_RESEARCH_TURNS, DAILY_RESEARCH_TURNS_ALL_USERS)
-    )
-
-
 def test_the_daily_refund_cap_is_one_forecast() -> None:
     """One forecast's worth is the day's refund cap: less would strand a user
     whose only turn of the day failed, more would let a user who can force
@@ -260,7 +249,7 @@ def test_the_api_accepts_council_access_without_a_native_gemini_key(
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     # Act + Assert
-    assert require_env() is None
+    require_env()
 
 
 def test_the_api_requires_openrouter_for_the_council(

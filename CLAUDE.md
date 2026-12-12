@@ -79,8 +79,8 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
 ```text
 orchestrator     START -> supervisor -> tools | END (a chat answer);  tools -> supervisor -> END
                  tools -> END (on run_reporter or run_document)
-expert           entrypoint: search_and_fetch -> assess -> [calculate] -> stream answer
-document_handler entrypoint: retrieve -> stream answer
+expert           START -> search_and_fetch -> assess -> [calculate ->] answer -> END
+document_handler START -> retrieve -> answer -> END
 reporter         START -> outline -> gate | END;  gate -> outline | write | END;  write -> END
 deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council_round_2
                       -> tally -> write_analysis -> verify -> END
@@ -136,21 +136,24 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   on a custom span: counts, outcomes, reasons, timings, and the model that answered, so a Phoenix
   trace alone explains a run. Open each span with `shared.tracing.start_span`, which parents it on the
   current LangChain run's span (that tracer never makes its spans current) and adds `user.id`. Keep
-  the attributes on the `fetch_source`, `brave_search`, `deep_research`, `forecast_research`,
+  the attributes on the `fetch_source`, `brave_search`, `forecast_research`,
   and `evidence_positions` spans: they will decide whether to build a source corpus.
 
 ## Agents
 
 - Each agent lives in `agentic_backend/src/agents/<name>/`: fixed editorial data in `consts/`,
-  prompts in `prompts.py`, tuning in its config dataclasses (`LIMITS`, the `*_LLM_SETTINGS`). Nodes
-  return partial state dicts without mutating state. Each `graph.py` has one verb-named entry
-  function the orchestrator's tool calls (`ask_expert`, `research`, `forecast`, `report`).
+  prompts in `prompts.py`, tuning in its config dataclasses (`LIMITS`, the `*_LLM_SETTINGS`).
+  Put node implementations in `nodes/<node_name>.py`; they return partial state dicts without
+  mutating state. `graph.py` wires them and exposes the entry the orchestrator's tool calls
+  (`ask_expert`, `research`, `forecast`, `report`).
+- Expert and document handler do not inherit the orchestrator's checkpointer: neither pauses,
+  and intermediate code, sandbox output, and document excerpts stay out of child checkpoints.
 - The orchestrator coordinates specialists via modular tools (`agents/orchestrator/tools/`) executed
   in a `ToolNode(ALL_TOOLS, handle_tool_errors=False)` that update the `expert_synthesis` and `forecast_data`
   channels on `OrchestratorState`, so a failing tool raises to the API's error frame.
 - Routing: In supervisor Pass 1, conversational small talk is answered directly without tools. Geopolitical
-  queries route to specialist tools: `deep` (`run_deep_expert`) only after an explicit request for depth, and
-  same-topic follow-ups stay deep; `forecast` (`run_deep_forecaster`) only on an explicit forecast or prediction
+  queries route to `run_expert`, including explicit requests for depth; depth is not sticky on follow-ups.
+  `forecast` (`run_deep_forecaster`) is selected only on an explicit forecast or prediction
   request, never sticky: a new question after a forecast is `geopolitical`, a question about the forecast `other`.
   `SUPERVISOR_SYSTEM_PROMPT` states each of these rules. A message in a language other than English or
   Polish gets a direct English refusal and no tool, whatever the earlier turns were.
@@ -164,15 +167,6 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   `CalculationFailedError`, and infrastructure failures remain `SandboxUnavailableError`.
   It searches with the English `search_query` the orchestrator
   passes (the user's question, translated when it was Polish); the answer stays in the user's language.
-- Deep expert: a `deepagents` agent built per turn, never at import. It searches through
-  `services/web_search.py` with `EXPERT_SOURCES` and revises under deepagents' `RubricMiddleware`, whose grader
-  sees only the question and the final draft (`graph.grader_view`). A spent search budget is a
-  message to the model; the wall cap is a 504 (`capped_run.run_under_time_limits`, the same
-  dedicated-task cancel as the forecaster's); an unsatisfied grader ships the last draft; a grader
-  crash, no source read, or no cited source is an error. It computes with `run_python` in the code
-  sandbox, at most `LIMITS.max_computations` calls a turn (a spent budget is a message); a sandbox
-  outage is an error. `capped_run.NO_CHECKPOINTER_CONFIG` sets
-  LangGraph's private `__pregel_checkpointer` key: re-check it on every langgraph upgrade.
 - Deep forecaster: a fixed workflow with one backward edge. Only `research` is autonomous (a
   deepagents lead and scouts over written sources on the forecasters' sites), and it returns what
   the scouts' tools recorded, never the lead's text. The council, one paid model per vendor through
@@ -188,7 +182,7 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   repeatedly, because smoke gate F3 saw a hung run outlive an in-frame `asyncio.timeout`.
   `nodes.research` registers a deepagents harness profile that switches the default
   `general-purpose` helper off for gpt-5-mini, process-wide; another agent on that model that
-  wants the helper passes its own `general-purpose` spec, as the deep expert does.
+  needs the helper passes its own `general-purpose` spec.
 
 - Document mode: a thread with an uploaded file is locked to it. The supervisor is given only
   `run_document` (`DOCUMENT_TOOLS`, with `SUPERVISOR_DOCUMENT_PROMPT`) instead of the research tools,
@@ -215,9 +209,9 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   and `updates` from the root only.
 - Expert and document answers stream custom `TokenFrame`s and tag their model streams `TAG_NOSTREAM`.
   Other streamed text comes from the AI messages of `api.stream.ANSWER_NODES` (`supervisor`, `write`);
-  the supervisor returns a chat answer whole. The reporter's refusal, cancel, and revision-cap paths, the deep
-  expert, and the forecaster deliver their answer whole as a `notice` event instead. The reporter's
-  `outline`/`gate`, the deep expert, the forecaster, and `tools` may never join `ANSWER_NODES` (the text
+  the supervisor returns a chat answer whole. The reporter's refusal, cancel, and revision-cap paths
+  and the forecaster deliver their answer whole as a `notice` event instead. The reporter's
+  `outline`/`gate`, the forecaster, and `tools` may never join `ANSWER_NODES` (the text
   would print twice); the supervisor's footer starts with `shared.config.FOOTER_PREFIX` and is skipped. No
   forecaster node may be named `supervisor` or `write`.
 
@@ -225,8 +219,8 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
 
 - `DAILY_RESEARCH_TURNS` caps one user's day and `DAILY_RESEARCH_TURNS_ALL_USERS` the site's
   (`shared/config.py`), counted in the Django-owned `quota` and `site_quota` tables per UTC day. Chat turns
-  are free, a deep turn spends `DEEP_RESEARCH_TURN_COST`, a forecast `FORECAST_TURN_COST`, and any
-  other research turn, a document question included, one unit; uploading is free. A costly turn refused before the site's charge
+  are free, ordinary research and document questions spend one unit, and a forecast spends
+  `FORECAST_TURN_COST`; uploading is free. A costly turn refused before the site's charge
   touches neither counter; when the site's charge commits and the user's upsert
   then loses the race, the site's units stay spent and the user's counter is
   untouched. A turn that ends in an error frame gives the user's units back to
@@ -276,14 +270,11 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   `evals.yml` reads those lists and runs each eval as its own parallel job.
 - The runner reads an eval's kind from its name. A fixed eval (`*_fixed`) feeds the agent inputs
   written in advance: conversations, typed replies, and recorded, synthetic pages that
-  `replay_sources` puts in place of the expert's and the deep expert's retrieval, never fetched
+  `replay_sources` puts in place of the expert's retrieval, never fetched
   article text; `document_handler_fixed` answers from the case's `document`, chunked and embedded live and
   searched in memory. A live eval (`*_live`) needs the Brave key and reads today's pages:
-  `expert_live` and `deep_expert_live` on hand-written questions about settled past events (the deep
-  eval's expert baseline answers from up to `RETRIEVAL.keep_sources` of the pages the deep run
-  read, in the order read, kept by `record_sources` under the URLs the deep expert cites and
-  replayed by `replay_sources`), `deep_forecaster_live` on questions
-  users asked, under the forecast's wall cap. The models are called live in both.
+  `expert_live` on hand-written questions about settled past events and `deep_forecaster_live` on
+  questions users asked, under the forecast's wall cap. The models are called live in both.
 - A dataset is `{description, cases}`; a case has `name`, `description`, `input` (keys `query`,
   `messages`, `sources`, `replies`, `document`, which is `{filename, text}`), and, in a fixed eval only, `expected`, whose present keys are
   the checks; `test_datasets.py` fails on a key the eval's judges do not list in `EXPECTED_KEYS`. A

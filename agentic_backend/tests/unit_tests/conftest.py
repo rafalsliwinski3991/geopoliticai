@@ -1,8 +1,10 @@
 import io
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import pytest
+from openinference.instrumentation import TraceConfig
+from openinference.instrumentation.langchain import LangChainInstrumentor
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -35,6 +37,29 @@ def captured_spans(_tracer_provider: None) -> InMemorySpanExporter:
     """Spans finished during this test; `get_finished_spans()` reads them."""
     SPAN_EXPORTER.clear()
     return SPAN_EXPORTER
+
+
+@pytest.fixture
+def phoenix_spans(
+    captured_spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[InMemorySpanExporter]:
+    """Capture LangChain and custom spans with the same instrumentation as Phoenix."""
+    from shared import tracing
+
+    instrumentor = LangChainInstrumentor()
+    instrumentor.instrument(
+        tracer_provider=trace.get_tracer_provider(),
+        config=TraceConfig(
+            hide_llm_invocation_parameters=True,
+            hide_inputs=True,
+            hide_outputs=True,
+        ),
+    )
+    monkeypatch.setattr(tracing, "_initialized", True)
+    try:
+        yield captured_spans
+    finally:
+        instrumentor.uninstrument()
 
 
 @pytest.fixture(scope="session", autouse=True)

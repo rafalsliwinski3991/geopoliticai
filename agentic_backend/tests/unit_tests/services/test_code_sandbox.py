@@ -191,7 +191,7 @@ async def test_a_call_that_never_answers_raises_sandbox_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Without its own time limit, a hung sandbox would hold the turn until the
-    deep expert's much longer wall cap."""
+    calling agent's wall cap."""
     # Arrange
     monkeypatch.setattr(code_sandbox, "CALL_TIMEOUT_SECONDS", SHORT_TIMEOUT_SECONDS)
     install_sandbox(monkeypatch, FakeSandbox(hangs=True))
@@ -238,7 +238,7 @@ async def test_a_result_without_structured_content_raises_sandbox_unavailable(
 async def test_a_cancelled_call_is_not_turned_into_a_pipeline_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The deep expert's wall cap cancels the turn; a client that swallowed the
+    """A caller's wall cap cancels the turn; a client that swallowed the
     cancellation would report an outage and keep the capped run alive."""
     # Arrange
     sandbox = install_sandbox(monkeypatch, FakeSandbox(hangs=True))

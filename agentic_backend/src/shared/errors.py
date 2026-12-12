@@ -56,7 +56,7 @@ class ReportNotPendingError(PipelineError):
 
 
 class ResearchLimitError(PipelineError):
-    """A deep research turn or a forecast ran past a wall-time cap.
+    """A forecast ran past a wall-time cap.
 
     A hard error, never a degraded answer (brainstorm 2026Sep28). The search
     cap is a soft stop instead (plan review): it returns a message to the model

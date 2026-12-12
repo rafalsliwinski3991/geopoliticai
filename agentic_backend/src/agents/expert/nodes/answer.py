@@ -1,20 +1,18 @@
-"""Answer composition (graph node 2)."""
+"""Answer composition from fetched sources and any calculation result."""
 
 import json
 import logging
-from contextlib import nullcontext
-from typing import Any, AsyncIterator
+from typing import AsyncIterator, Optional
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import merge_configs
 from langgraph.constants import TAG_NOSTREAM
 from langgraph.types import StreamWriter
-from openinference.instrumentation import suppress_tracing
 
-from agents.expert.calculation import Calculation, delimit_calculation
+from agents.expert.calculation import delimit_calculation
 from agents.expert.config import ANSWER_LLM_SETTINGS
 from agents.expert.prompts import ANSWER_SYSTEM_PROMPT
-from agents.expert.state import PipelineState
+from agents.expert.state import ExpertState, PipelineState
 from models import Source
 from services.llm import astream_text, collect_text
 from shared.errors import NoSourcesError
@@ -47,14 +45,14 @@ def build_research_prompt(state: PipelineState) -> str:
 
 
 async def answer(
-    state: PipelineState,
-    config: RunnableConfig | None = None,
+    state: ExpertState,
+    config: Optional[RunnableConfig] = None,
     *,
-    calculation: Calculation | None = None,
-    writer: StreamWriter | None = None,
-) -> dict[str, Any]:
+    writer: StreamWriter = lambda _: None,
+) -> dict[str, str]:
     """Write the finished answer from fetched sources in one streamed call."""
     human_prompt = build_research_prompt(state)
+    calculation = state.get("calculation")
     if calculation is not None:
         human_prompt += "\n\n" + delimit_calculation(
             "calculation",
@@ -73,9 +71,7 @@ async def answer(
             config=merge_configs(config, {"tags": [TAG_NOSTREAM]}),
             settings=ANSWER_LLM_SETTINGS,
         ):
-            if writer is not None:
-                writer(TokenFrame(content=chunk))
+            writer(TokenFrame(content=chunk))
             yield chunk
 
-    with suppress_tracing() if calculation is not None else nullcontext():
-        return {"answer": await collect_text(stream())}
+    return {"answer": await collect_text(stream())}

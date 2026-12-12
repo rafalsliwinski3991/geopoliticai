@@ -2,10 +2,15 @@ import importlib
 from typing import Any, AsyncIterator
 
 import pytest
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import BaseMessage
+from langchain_core.runnables import RunnableConfig
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from agents.document_handler import DocumentContext, ask_document, build_graph
 from agents.document_handler.nodes.retrieve import RewrittenQuery
 from agents.document_handler.state import Chunk, build_initial_document_state
+from services import llm
 from shared.frames import TokenFrame
 
 retrieve_module = importlib.import_module("agents.document_handler.nodes.retrieve")
@@ -117,3 +122,49 @@ def test_the_context_can_be_described_for_studio() -> None:
 
     # Assert
     assert "search" not in schema.get("properties", {})
+
+
+@pytest.mark.anyio
+async def test_phoenix_places_document_calls_under_their_graph_nodes(
+    monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
+) -> None:
+    """A trace distinguishes the query rewrite from the streamed answer."""
+    # Arrange
+    rewrite_model = FakeListChatModel(
+        name="rewrite_model",
+        responses=[
+            '{"search_query":"fee schedule","language":"en","scope":"passages"}'
+        ],
+    )
+    answer_model = FakeListChatModel(name="answer_model", responses=["5% [excerpt 3]."])
+
+    async def rewrite(
+        system_prompt: str,
+        messages: list[BaseMessage],
+        schema: type[RewrittenQuery],
+        *,
+        config: RunnableConfig | None = None,
+        settings: Any = None,
+    ) -> RewrittenQuery:
+        reply = await rewrite_model.ainvoke(messages, config=config)
+        return schema.model_validate_json(reply.text)
+
+    monkeypatch.setattr(retrieve_module, "ainvoke_structured", rewrite)
+    monkeypatch.setattr(answer_module, "astream_text", llm.astream_text)
+    monkeypatch.setattr(llm, "_build_client", lambda settings: answer_model)
+
+    # Act
+    await ask_document(QUESTION, [], RecordingSearch([CHUNK]))
+
+    # Assert
+    spans = phoenix_spans.get_finished_spans()
+    names = {span.context.span_id: span.name for span in spans if span.context}
+    assert {
+        span.name: names.get(span.parent.span_id) if span.parent else None
+        for span in spans
+        if span.name in {"rewrite_model", "document_search", "answer_model"}
+    } == {
+        "rewrite_model": "retrieve",
+        "document_search": "retrieve",
+        "answer_model": "answer",
+    }

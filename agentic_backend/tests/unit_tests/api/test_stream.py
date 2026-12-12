@@ -29,7 +29,6 @@ from shared import config
 from shared.config import (
     DAILY_RESEARCH_TURNS,
     DAILY_RESEARCH_TURNS_ALL_USERS,
-    DEEP_RESEARCH_TURN_COST,
     FOOTER_PREFIX,
     FORECAST_TURN_COST,
     MAX_DAILY_REFUND_UNITS,
@@ -782,6 +781,98 @@ def test_search_progress_no_longer_lives_in_api() -> None:
     assert not hasattr(stream, "SEARCH_PROGRESS")
 
 
+def _patch_expert_evidence_and_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib
+
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    from models import Candidate, Source
+
+    search_module = importlib.import_module("agents.expert.nodes.search_and_fetch")
+    llm_module = importlib.import_module("services.llm")
+
+    async def candidates(query: str, policy: Any) -> list[Candidate]:
+        return [Candidate("title", "https://reuters.com/x", "reuters.com")]
+
+    async def sources(items: list[Candidate], policy: Any) -> list[Source]:
+        return [Source("title", "https://reuters.com/x", "The values are 17 and 25.")]
+
+    monkeypatch.setattr(search_module, "search_allowlisted", candidates)
+    monkeypatch.setattr(search_module, "fetch_sources", sources)
+    monkeypatch.setattr(
+        llm_module,
+        "_build_client",
+        lambda settings: FakeListChatModel(responses=["Hello world."]),
+    )
+
+
+@pytest.mark.anyio
+async def test_a_depth_answer_with_a_calculation_charges_one_unit(
+    monkeypatch: pytest.MonkeyPatch,
+    client: httpx.AsyncClient,
+    quota: RecordingQuota,
+) -> None:
+    """Calculating is part of the ordinary expert turn, not a second paid turn."""
+    # Arrange
+    import importlib
+
+    from agents.expert.calculation import CalculationDecision
+    from services.code_sandbox import CodeRun
+
+    calculation = importlib.import_module("agents.expert.calculation")
+    supervisor = importlib.import_module("agents.orchestrator.nodes.supervisor")
+    query = "Give me an in-depth analysis of the spending totals."
+    code = "print(17 + 25)"
+    runs: list[str] = []
+
+    async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
+        return CalculationDecision(code=code)
+
+    async def run(code: str) -> CodeRun:
+        runs.append(code)
+        return CodeRun("ok", "42", "", 0, False, 1)
+
+    expert = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "run_expert",
+                "args": {"query": query, "search_query": "spending totals"},
+                "id": "depth-answer",
+            }
+        ],
+    )
+    _patch_expert_evidence_and_answer(monkeypatch)
+    supervisor_model = ScriptedChatModel([expert])
+    footer_model = ScriptedChatModel([AIMessage("Next steps")])
+    monkeypatch.setattr(calculation, "ainvoke_structured", decide)
+    monkeypatch.setattr(calculation, "run_code", run)
+    monkeypatch.setattr(
+        supervisor, "_build_supervisor_client", lambda: supervisor_model
+    )
+    monkeypatch.setattr(supervisor, "_build_footer_client", lambda: footer_model)
+    monkeypatch.setattr(app.state, "graph", build_graph(), raising=False)
+    research_cost = 1
+    expected_answer = "Hello world.\n\n---\nNext steps"
+
+    # Act
+    response = await client.post(
+        "/api/run_pipeline/stream", json={"query": query, "thread_id": "t-1"}
+    )
+
+    # Assert
+    events = _events(response.text)
+    tokens = "".join(event["content"] for event in events if event["type"] == "token")
+    assert tokens == expected_answer
+    assert events[-1]["type"] == "result"
+    assert events[-1]["output"] == expected_answer
+    assert runs == [code]
+    assert quota.calls == [
+        ("site", DAILY_RESEARCH_TURNS_ALL_USERS, research_cost),
+        ("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, research_cost),
+    ]
+
+
 @pytest.mark.parametrize(
     ("destination", "expected"),
     [("geopolitical", "Hello world."), ("other", "Hello world."), ("report", "")],
@@ -806,25 +897,13 @@ async def test_astream_answer_streams_the_answer_of_either_branch(
     # Arrange
     import importlib
 
-    from langchain_core.language_models.fake_chat_models import FakeListChatModel
-    from langchain_core.messages import AIMessage
-
     from agents.expert.calculation import CalculationDecision
     from agents.reporter.state import OutlineDraft
-    from models import Candidate, Source
 
-    search_module = importlib.import_module("agents.expert.nodes.search_and_fetch")
     calculation_module = importlib.import_module("agents.expert.calculation")
     supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
     outline_module = importlib.import_module("agents.reporter.nodes.outline")
-    llm_module = importlib.import_module("services.llm")
     graph_module = importlib.import_module("agents.orchestrator.graph")
-
-    async def candidates(query: str, policy: Any) -> list[Candidate]:
-        return [Candidate("title", "https://reuters.com/x", "reuters.com")]
-
-    async def sources(items: list[Candidate], policy: Any) -> list[Source]:
-        return [Source("title", "https://reuters.com/x", "body")]
 
     async def draft(*args: Any, **kwargs: Any) -> OutlineDraft:
         return OutlineDraft(sections=["Section one"], notice="")
@@ -832,15 +911,9 @@ async def test_astream_answer_streams_the_answer_of_either_branch(
     async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
         return CalculationDecision(code=None)
 
-    monkeypatch.setattr(search_module, "search_allowlisted", candidates)
-    monkeypatch.setattr(search_module, "fetch_sources", sources)
+    _patch_expert_evidence_and_answer(monkeypatch)
     monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
     monkeypatch.setattr(outline_module, "ainvoke_structured", draft)
-    monkeypatch.setattr(
-        llm_module,
-        "_build_client",
-        lambda settings: FakeListChatModel(responses=["Hello world."]),
-    )
 
     calls = {
         "geopolitical": {
@@ -1680,102 +1753,6 @@ async def test_a_geopolitical_turn_skips_the_headroom_read(
 
 
 @pytest.mark.anyio
-async def test_a_deep_turn_reads_the_headroom_of_its_user(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A costly turn is the one the headroom read can refuse, so it reads its user's."""
-
-    # Arrange
-    reads: list[int] = []
-
-    async def read(pool: Any, *, user_id: int) -> int:
-        reads.append(user_id)
-        return 0
-
-    monkeypatch.setattr(quota_module, "quota_used", read)
-
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination="deep")
-        yield TokenFrame(content="never")
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-        )
-
-    # Assert
-    assert response.status_code == 200
-    assert reads == [1]
-
-
-@pytest.mark.anyio
-async def test_a_deep_turn_reaches_the_browser_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The real graph: the deep answer arrives as one `notice`, never a token,
-    and the counted event carries the destination."""
-
-    # Arrange
-    # Arrange
-    import importlib
-
-    from langchain_core.messages import AIMessage
-
-    from agents.deep_expert.consts.progress import PLANNING_PROGRESS
-
-    supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
-    deep_tool_module = importlib.import_module("agents.orchestrator.tools.deep_expert")
-    graph_module = importlib.import_module("agents.orchestrator.graph")
-
-    DEEP_ANSWER = "Deep answer [a](https://reuters.com/x)."
-
-    async def fake_research(query: str, writer: Any) -> str:
-        writer(PLANNING_PROGRESS)
-        return DEEP_ANSWER
-
-    supervisor_fake = ScriptedChatModel(
-        [
-            AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "name": "run_deep_expert",
-                        "args": {"query": "q"},
-                        "id": "call-deep",
-                    }
-                ],
-            )
-        ]
-    )
-    footer_fake = ScriptedChatModel([AIMessage("1. Next steps")])
-    monkeypatch.setattr(
-        supervisor_module, "_build_supervisor_client", lambda: supervisor_fake
-    )
-    monkeypatch.setattr(supervisor_module, "_build_footer_client", lambda: footer_fake)
-    monkeypatch.setattr(deep_tool_module, "research", fake_research)
-    graph = graph_module.build_graph()
-
-    # Act
-    events = [
-        event
-        async for event in stream._astream_answer(
-            graph, build_initial_orchestrator_state("q"), "t-1"
-        )
-    ]
-    # Assert
-    assert stream._Counted(destination="deep") in events
-    assert PLANNING_PROGRESS in events
-    assert [event.text for event in events if isinstance(event, NoticeEvent)] == [
-        DEEP_ANSWER,
-        "\n\n---\n1. Next steps",
-    ]
-    assert [event for event in events if isinstance(event, TokenFrame)] == []
-
-
-@pytest.mark.anyio
 async def test_a_forecast_reaches_the_browser_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2036,19 +2013,13 @@ async def test_a_failed_free_turn_refunds_nothing(
 @pytest.mark.parametrize(
     ("kind", "destination", "cost"),
     [
-        ("headroom", "deep", DEEP_RESEARCH_TURN_COST),
         ("headroom", "forecast", FORECAST_TURN_COST),
-        ("site ceiling", "deep", DEEP_RESEARCH_TURN_COST),
         ("site ceiling", "forecast", FORECAST_TURN_COST),
-        ("lost race", "deep", DEEP_RESEARCH_TURN_COST),
         ("lost race", "forecast", FORECAST_TURN_COST),
     ],
     ids=[
-        "headroom deep",
         "headroom forecast",
-        "site ceiling deep",
         "site ceiling forecast",
-        "lost race deep",
         "lost race forecast",
     ],
 )
