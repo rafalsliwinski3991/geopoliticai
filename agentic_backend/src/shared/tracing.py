@@ -13,6 +13,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from langchain_core.messages import AIMessage
 from openinference.instrumentation import OITracer, TraceConfig
 from openinference.instrumentation.langchain import (
     LangChainInstrumentor,
@@ -33,6 +34,41 @@ TRACER_NAME = "geopoliticai"
 DEFAULT_PROJECT_NAME = "geopoliticai-expert"
 
 _initialized = False
+
+
+def tracing_enabled() -> bool:
+    """Whether Phoenix instrumentation was successfully initialized."""
+    return _initialized
+
+
+def provider_summary(message: AIMessage) -> str | None:
+    """Read a provider reasoning summary without affecting the model response."""
+    try:
+        parts = []
+        for block in message.content_blocks:
+            reason = block.get("reasoning")
+            if block.get("type") == "reasoning" and isinstance(reason, str):
+                if reason.strip():
+                    parts.append(reason.strip())
+        return "\n".join(parts) or None
+    except Exception:  # noqa: BLE001 - malformed diagnostics cannot fail a request
+        logger.debug("Could not read the provider summary.", exc_info=True)
+        return None
+
+
+def record_decision_reason(
+    span: trace.Span, prefix: str, reason: str | None, source: str
+) -> None:
+    """Record a model-stated hint, or why one is unavailable, on a span."""
+    try:
+        if reason:
+            span.set_attribute(f"{prefix}.decision.source", source)
+            span.set_attribute(f"{prefix}.decision.explanation", reason)
+        else:
+            span.set_attribute(f"{prefix}.decision.source", "unavailable")
+            span.set_attribute(f"{prefix}.decision.missing_reason", source)
+    except Exception:  # noqa: BLE001 - tracing never fails a request
+        logger.debug("Could not record a decision reason.", exc_info=True)
 
 
 def init_tracing() -> bool:

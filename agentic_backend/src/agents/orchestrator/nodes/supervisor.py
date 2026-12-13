@@ -14,6 +14,7 @@ from langchain_core.messages import (
 )
 from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_core.tools import BaseTool
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.constants import TAG_NOSTREAM
 from langgraph.runtime import Runtime
 from langgraph.types import StreamWriter
@@ -40,12 +41,18 @@ from agents.orchestrator.tools import DOCUMENT_TOOLS, RESEARCH_TOOLS
 from services.llm import build_chat_model
 from shared.config import FOOTER_PREFIX
 from shared.errors import LLMInvocationError
-from shared.tracing import start_span
+from shared.tracing import (
+    provider_summary,
+    record_decision_reason,
+    start_span,
+    tracing_enabled,
+)
 
 logger = logging.getLogger(__name__)
 
 # The argument that carries each tool's query; the other arguments never count as one.
 QUERY_ARGS = ("query", "question", "topic")
+TRACE_REASON_FIELD = "trace_reason"
 
 TOOL_DESTINATION_MAP: dict[str, Destination] = {
     "run_expert": "geopolitical",
@@ -58,9 +65,21 @@ TOOL_DESTINATION_MAP: dict[str, Destination] = {
 def _build_supervisor_client(
     tools: Sequence[BaseTool] = RESEARCH_TOOLS,
 ) -> Runnable[Any, Any]:
+    model_tools: Sequence[BaseTool | dict[str, Any]] = tools
+    if tracing_enabled():
+        schemas = [convert_to_openai_tool(tool) for tool in tools]
+        for schema in schemas:
+            schema["function"]["parameters"]["properties"][TRACE_REASON_FIELD] = {
+                "type": "string",
+                "description": (
+                    "A short diagnostic explanation of why this tool was selected. "
+                    "This is not shown to the user."
+                ),
+            }
+        model_tools = schemas
     return (
         build_chat_model(SUPERVISOR_LLM_SETTINGS)
-        .bind_tools(tools, parallel_tool_calls=False)
+        .bind_tools(model_tools, parallel_tool_calls=False)
         .with_config(tags=[TAG_NOSTREAM])
     )
 
@@ -191,7 +210,19 @@ async def supervisor(
             raise LLMInvocationError("Model returned a tool call it could not parse.")
 
         if res.tool_calls:
-            tc = res.tool_calls[0]
+            tc = res.tool_calls[0].copy()
+            tc["args"] = tc["args"].copy()
+            if tracing_enabled():
+                requested_reason = tc["args"].pop(TRACE_REASON_FIELD, None)
+                summary = provider_summary(res)
+                if summary:
+                    record_decision_reason(span, "supervisor", summary, "provider")
+                elif isinstance(requested_reason, str) and requested_reason.strip():
+                    record_decision_reason(
+                        span, "supervisor", requested_reason.strip(), "prompted"
+                    )
+                else:
+                    record_decision_reason(span, "supervisor", None, "no_explanation")
             if not any(str(tc["args"].get(name, "")).strip() for name in QUERY_ARGS):
                 raise LLMInvocationError("Model returned a tool call with no query.")
             try:
@@ -217,5 +248,13 @@ async def supervisor(
         chat_text = res.text.strip()
         if not chat_text:
             raise LLMInvocationError("Model returned an empty answer.")
+        if tracing_enabled():
+            summary = provider_summary(res)
+            record_decision_reason(
+                span,
+                "supervisor",
+                summary,
+                "provider" if summary else "not_safely_separable",
+            )
         span.set_attribute("supervisor.destination", "other")
         return {"messages": [AIMessage(chat_text)], "destination": "other"}
