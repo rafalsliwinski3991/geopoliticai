@@ -25,8 +25,11 @@ call streams the answer as custom token frames. Search, extraction, calculation,
 and model failures are surfaced to clients; the expert has no degraded answer.
 
 In Phoenix, each graph node has a span with its model calls nested inside it.
-Those calls show prompts and replies, including generated code and sandbox
-output. Neither is sent to the browser or stored in a checkpoint.
+Prompts and replies are captured by default. They can include user messages,
+uploaded document excerpts, generated code, and sandbox output. Keep the
+collector private, or set `OPENINFERENCE_HIDE_INPUTS=true` and
+`OPENINFERENCE_HIDE_OUTPUTS=true` in the backend process environment to redact
+new spans. Invocation parameters stay hidden.
 
 To check delivery locally, `tests/unit_tests/loadtests/test_fakes.py` records ASGI
 response bodies while a scripted model waits, proving that the first answer slice

@@ -4,12 +4,14 @@ import types
 from typing import Any
 
 import pytest
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from openinference.instrumentation import TraceConfig
 from openinference.instrumentation.langchain import LangChainInstrumentor
 from openinference.semconv.trace import SpanAttributes
 from opentelemetry import context as otel_context
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from phoenix import otel
 
 from shared import tracing
 
@@ -78,8 +80,6 @@ def test_init_tracing_registers_once(monkeypatch: pytest.MonkeyPatch) -> None:
     config = instrumentor_calls[0]["config"]
     assert isinstance(config, TraceConfig)
     assert config.hide_llm_invocation_parameters is True
-    assert config.hide_inputs is True
-    assert config.hide_outputs is True
 
 
 def test_init_tracing_defaults_the_project_to_geopoliticai_expert(
@@ -95,6 +95,43 @@ def test_init_tracing_defaults_the_project_to_geopoliticai_expert(
     tracing.init_tracing()
     # Assert
     assert calls[0]["project_name"] == "geopoliticai-expert"
+
+
+def test_llm_span_records_full_payloads_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+    captured_spans: InMemorySpanExporter,
+) -> None:
+    """A trace must show the entire prompt and streamed reply without an app-specific flag."""
+    # Arrange
+    monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://localhost:6006/v1/traces")
+    monkeypatch.delenv("OPENINFERENCE_HIDE_INPUTS", raising=False)
+    monkeypatch.delenv("OPENINFERENCE_HIDE_OUTPUTS", raising=False)
+    monkeypatch.delenv("OPENINFERENCE_HIDE_INPUT_MESSAGES", raising=False)
+    monkeypatch.delenv("OPENINFERENCE_HIDE_OUTPUT_MESSAGES", raising=False)
+    monkeypatch.delenv("OPENINFERENCE_HIDE_INPUT_TEXT", raising=False)
+    monkeypatch.delenv("OPENINFERENCE_HIDE_OUTPUT_TEXT", raising=False)
+    monkeypatch.setattr(otel, "register", lambda **_: trace.get_tracer_provider())
+    prompt = "Synthetic prompt. " * 2048 + "End of prompt."
+    reply = "Synthetic reply. " * 2048 + "End of reply."
+    model = FakeListChatModel(responses=[reply])
+    assert tracing.init_tracing()
+
+    try:
+        # Act
+        list(model.stream(prompt))
+    finally:
+        LangChainInstrumentor().uninstrument()
+
+    # Assert
+    (span,) = captured_spans.get_finished_spans()
+    attrs = span.attributes
+    assert attrs is not None
+    assert attrs[SpanAttributes.OPENINFERENCE_SPAN_KIND] == "LLM"
+    assert SpanAttributes.LLM_INVOCATION_PARAMETERS not in attrs
+    assert attrs["llm.input_messages.0.message.content"] == prompt
+    assert attrs["llm.output_messages.0.message.content"] == reply
+    assert prompt in str(attrs[SpanAttributes.INPUT_VALUE])
+    assert reply in str(attrs[SpanAttributes.OUTPUT_VALUE])
 
 
 def test_init_tracing_swallows_register_errors(

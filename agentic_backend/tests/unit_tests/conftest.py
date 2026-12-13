@@ -49,11 +49,7 @@ def phoenix_spans(
     instrumentor = LangChainInstrumentor()
     instrumentor.instrument(
         tracer_provider=trace.get_tracer_provider(),
-        config=TraceConfig(
-            hide_llm_invocation_parameters=True,
-            hide_inputs=True,
-            hide_outputs=True,
-        ),
+        config=TraceConfig(hide_llm_invocation_parameters=True),
     )
     monkeypatch.setattr(tracing, "_initialized", True)
     try:
