@@ -358,7 +358,7 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
             decision.side_effect = LLMInvocationError("Decision failed")
         elif outcome == "unavailable":
             execute.side_effect = SandboxUnavailableError("Sandbox unavailable")
-        monkeypatch.setattr(calculation, "ainvoke_structured", decision)
+        monkeypatch.setattr(calculation, "ainvoke_structured_traced", decision)
     monkeypatch.setattr(calculation, "run_code", execute)
     monkeypatch.setattr(answer_module, "astream_text", stream)
 

@@ -13,6 +13,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from langchain_core.messages import AIMessage
 from openinference.instrumentation import OITracer, TraceConfig
 from openinference.instrumentation.langchain import (
     LangChainInstrumentor,
@@ -35,6 +36,41 @@ DEFAULT_PROJECT_NAME = "geopoliticai-expert"
 _initialized = False
 
 
+def tracing_enabled() -> bool:
+    """Whether Phoenix instrumentation was successfully initialized."""
+    return _initialized
+
+
+def provider_summary(message: AIMessage) -> str | None:
+    """Read a provider reasoning summary without affecting the model response."""
+    try:
+        parts = []
+        for block in message.content_blocks:
+            reason = block.get("reasoning")
+            if block.get("type") == "reasoning" and isinstance(reason, str):
+                if reason.strip():
+                    parts.append(reason.strip())
+        return "\n".join(parts) or None
+    except Exception:  # noqa: BLE001 - malformed diagnostics cannot fail a request
+        logger.debug("Could not read the provider summary.", exc_info=True)
+        return None
+
+
+def record_decision_reason(
+    span: trace.Span, prefix: str, reason: str | None, source: str
+) -> None:
+    """Record a model-stated hint, or why one is unavailable, on a span."""
+    try:
+        if reason:
+            span.set_attribute(f"{prefix}.source", source)
+            span.set_attribute(f"{prefix}.explanation", reason)
+        else:
+            span.set_attribute(f"{prefix}.source", "unavailable")
+            span.set_attribute(f"{prefix}.missing_reason", source)
+    except Exception:  # noqa: BLE001 - tracing never fails a request
+        logger.debug("Could not record a decision reason.", exc_info=True)
+
+
 def init_tracing() -> bool:
     """Register Phoenix tracing when configured; never raise.
 
@@ -44,7 +80,7 @@ def init_tracing() -> bool:
     Spans export in batches from a background thread: the CI evals send them
     over the internet to the VPS, where one blocking request per span would
     stall the event loop and eat into the agents' wall caps. LangChain spans
-    retain model metadata while redacting payloads and invocation parameters.
+    include inputs, outputs, and invocation parameters.
     """
     global _initialized
     if _initialized:
@@ -68,9 +104,9 @@ def init_tracing() -> bool:
         LangChainInstrumentor().instrument(
             tracer_provider=tracer_provider,
             config=TraceConfig(
-                hide_llm_invocation_parameters=True,
-                hide_inputs=True,
-                hide_outputs=True,
+                hide_llm_invocation_parameters=False,
+                hide_inputs=False,
+                hide_outputs=False,
             ),
         )
     except Exception as exc:

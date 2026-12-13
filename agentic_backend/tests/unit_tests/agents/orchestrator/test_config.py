@@ -8,7 +8,7 @@ from shared.config import LLMSettings
 
 @pytest.mark.parametrize(
     ("settings", "effort"),
-    [(SUPERVISOR_LLM_SETTINGS, "low"), (FOOTER_LLM_SETTINGS, "none")],
+    [(SUPERVISOR_LLM_SETTINGS, "none"), (FOOTER_LLM_SETTINGS, "none")],
     ids=["supervisor", "footer"],
 )
 def test_orchestrator_calls_use_the_replacement_model_and_supported_reasoning(

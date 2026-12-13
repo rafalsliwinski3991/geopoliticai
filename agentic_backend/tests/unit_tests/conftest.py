@@ -50,9 +50,9 @@ def phoenix_spans(
     instrumentor.instrument(
         tracer_provider=trace.get_tracer_provider(),
         config=TraceConfig(
-            hide_llm_invocation_parameters=True,
-            hide_inputs=True,
-            hide_outputs=True,
+            hide_llm_invocation_parameters=False,
+            hide_inputs=False,
+            hide_outputs=False,
         ),
     )
     monkeypatch.setattr(tracing, "_initialized", True)

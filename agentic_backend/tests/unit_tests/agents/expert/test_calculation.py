@@ -32,7 +32,7 @@ async def test_the_decision_skips_or_requires_nonblank_code(
     """A null decision skips execution; blank code is not a usable request."""
     # Arrange
     decide = AsyncMock(return_value=calculation.CalculationDecision(code=code))
-    monkeypatch.setattr(calculation, "ainvoke_structured", decide)
+    monkeypatch.setattr(calculation, "ainvoke_structured_traced", decide)
 
     # Act + Assert
     if code == " ":
@@ -55,7 +55,7 @@ async def test_only_a_first_code_error_requests_correction(
     execute = AsyncMock(side_effect=[first, repaired])
     correct = AsyncMock(return_value=calculation.CalculationRequest(code="print(4)"))
     monkeypatch.setattr(calculation, "run_code", execute)
-    monkeypatch.setattr(calculation, "ainvoke_structured", correct)
+    monkeypatch.setattr(calculation, "ainvoke_structured_traced", correct)
 
     # Act + Assert
     if outcome in {"ok", "error"}:
@@ -94,7 +94,7 @@ async def test_a_failed_correction_never_runs_a_third_time(
     execute = AsyncMock(return_value=CodeRun("error", "", "bug", 1, False, 1))
     correct = AsyncMock(return_value=calculation.CalculationRequest(code=revised))
     monkeypatch.setattr(calculation, "run_code", execute)
-    monkeypatch.setattr(calculation, "ainvoke_structured", correct)
+    monkeypatch.setattr(calculation, "ainvoke_structured_traced", correct)
 
     # Act + Assert
     with pytest.raises(error_type):
@@ -115,7 +115,7 @@ async def test_transport_failure_or_cancellation_propagates_unchanged(
     execute = AsyncMock(side_effect=failure)
     correct = AsyncMock()
     monkeypatch.setattr(calculation, "run_code", execute)
-    monkeypatch.setattr(calculation, "ainvoke_structured", correct)
+    monkeypatch.setattr(calculation, "ainvoke_structured_traced", correct)
 
     # Act + Assert
     with pytest.raises(type(failure)) as caught:

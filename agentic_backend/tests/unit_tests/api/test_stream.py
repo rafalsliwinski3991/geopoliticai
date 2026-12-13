@@ -845,7 +845,7 @@ async def test_a_depth_answer_with_a_calculation_charges_one_unit(
     _patch_expert_evidence_and_answer(monkeypatch)
     supervisor_model = ScriptedChatModel([expert])
     footer_model = ScriptedChatModel([AIMessage("Next steps")])
-    monkeypatch.setattr(calculation, "ainvoke_structured", decide)
+    monkeypatch.setattr(calculation, "ainvoke_structured_traced", decide)
     monkeypatch.setattr(calculation, "run_code", run)
     monkeypatch.setattr(
         supervisor, "_build_supervisor_client", lambda: supervisor_model
@@ -912,7 +912,7 @@ async def test_astream_answer_streams_the_answer_of_either_branch(
         return CalculationDecision(code=None)
 
     _patch_expert_evidence_and_answer(monkeypatch)
-    monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
+    monkeypatch.setattr(calculation_module, "ainvoke_structured_traced", decide)
     monkeypatch.setattr(outline_module, "ainvoke_structured", draft)
 
     calls = {

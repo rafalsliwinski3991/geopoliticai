@@ -18,7 +18,7 @@ from agents.expert.prompts import (
     CALCULATION_DECISION_PROMPT,
 )
 from services.code_sandbox import CodeRun, run_code
-from services.llm import ainvoke_structured
+from services.llm import ainvoke_structured_traced
 from shared.errors import (
     CalculationFailedError,
     LLMInvocationError,
@@ -70,10 +70,12 @@ async def choose_calculation(
     with start_span("assess_calculation", record_exception=False) as span:
         span.set_attribute("calculation.model", ANSWER_LLM_SETTINGS.model)
         try:
-            decision = await ainvoke_structured(
+            decision = await ainvoke_structured_traced(
                 CALCULATION_DECISION_PROMPT,
                 [HumanMessage(prompt)],
                 CalculationDecision,
+                span=span,
+                prefix="calculation.decision",
                 config=config,
                 settings=ANSWER_LLM_SETTINGS,
             )
@@ -101,20 +103,23 @@ async def run_calculation(
             if result.outcome == "error":
                 reason = "correction"
                 span.set_attribute("calculation.retry_reason", "code_error")
-                correction = await ainvoke_structured(
+                messages = [
+                    HumanMessage(prompt),
+                    HumanMessage(
+                        delimit_calculation(
+                            "failed_calculation",
+                            code=code,
+                            stderr=result.stderr,
+                            truncated=result.truncated,
+                        )
+                    ),
+                ]
+                correction = await ainvoke_structured_traced(
                     CALCULATION_CORRECTION_PROMPT,
-                    [
-                        HumanMessage(prompt),
-                        HumanMessage(
-                            delimit_calculation(
-                                "failed_calculation",
-                                code=code,
-                                stderr=result.stderr,
-                                truncated=result.truncated,
-                            )
-                        ),
-                    ],
+                    messages,
                     CalculationRequest,
+                    span=span,
+                    prefix="calculation.correction",
                     config=config,
                     settings=ANSWER_LLM_SETTINGS,
                 )

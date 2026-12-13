@@ -46,7 +46,7 @@ def skip_calculation(monkeypatch: pytest.MonkeyPatch) -> None:
     async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
         return CalculationDecision(code=None)
 
-    monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
+    monkeypatch.setattr(calculation_module, "ainvoke_structured_traced", decide)
 
 
 class ScriptedExpert:
@@ -75,7 +75,9 @@ class ScriptedExpert:
         self.runs = list(runs)
         monkeypatch.setattr(retrieve_module, "search_allowlisted", self.search)
         monkeypatch.setattr(retrieve_module, "fetch_sources", self.fetch)
-        monkeypatch.setattr(calculation_module, "ainvoke_structured", self.structured)
+        monkeypatch.setattr(
+            calculation_module, "ainvoke_structured_traced", self.structured
+        )
         monkeypatch.setattr(calculation_module, "run_code", self.run_code)
         monkeypatch.setattr(
             llm_module, "_build_client", lambda settings: self.answer_model
@@ -93,6 +95,8 @@ class ScriptedExpert:
         messages: list[BaseMessage],
         schema: type[BaseModel],
         *,
+        span: Any = None,
+        prefix: str = "",
         config: RunnableConfig | None = None,
         settings: Any = None,
     ) -> BaseModel:
@@ -276,10 +280,10 @@ async def test_phoenix_shows_each_model_call_under_the_step_that_made_it(
 
 
 @pytest.mark.anyio
-async def test_phoenix_keeps_calculation_spans_without_private_payloads(
+async def test_phoenix_shows_calculation_code_and_errors_in_model_spans(
     monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
 ) -> None:
-    """Model spans aid diagnosis, but sandbox code and stderr must stay private."""
+    """The protected collector contains the code and errors needed for diagnosis."""
     # Arrange
     ScriptedExpert(monkeypatch, decision=CODE, runs=[SANDBOX_CODE_ERROR, SANDBOX_OK])
 
@@ -289,15 +293,16 @@ async def test_phoenix_keeps_calculation_spans_without_private_payloads(
     # Assert
     spans = phoenix_spans.get_finished_spans()
     span_names = {span.name for span in spans}
-    private_values = (CODE, SANDBOX_CODE_ERROR.stderr, CORRECTED_CODE)
-    leaked = [
-        f"{span.name}:{key}"
-        for span in spans
-        for key, value in (span.attributes or {}).items()
-        if any(private in str(value) for private in private_values)
-    ]
+    expected_values = (CODE, SANDBOX_CODE_ERROR.stderr, CORRECTED_CODE)
     assert {"decision_model", "correction_model"} <= span_names
-    assert leaked == []
+    assert all(
+        any(
+            expected in str(value)
+            for span in spans
+            for value in (span.attributes or {}).values()
+        )
+        for expected in expected_values
+    )
 
 
 @pytest.mark.anyio
