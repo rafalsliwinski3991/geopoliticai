@@ -77,9 +77,9 @@ def test_init_tracing_registers_once(monkeypatch: pytest.MonkeyPatch) -> None:
     assert instrumentor_calls[0]["tracer_provider"] is provider
     config = instrumentor_calls[0]["config"]
     assert isinstance(config, TraceConfig)
-    assert config.hide_llm_invocation_parameters is True
-    assert config.hide_inputs is True
-    assert config.hide_outputs is True
+    assert config.hide_llm_invocation_parameters is False
+    assert config.hide_inputs is False
+    assert config.hide_outputs is False
 
 
 def test_init_tracing_defaults_the_project_to_geopoliticai_expert(

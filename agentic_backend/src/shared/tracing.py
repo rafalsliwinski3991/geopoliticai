@@ -80,7 +80,7 @@ def init_tracing() -> bool:
     Spans export in batches from a background thread: the CI evals send them
     over the internet to the VPS, where one blocking request per span would
     stall the event loop and eat into the agents' wall caps. LangChain spans
-    retain model metadata while redacting payloads and invocation parameters.
+    include inputs, outputs, and invocation parameters.
     """
     global _initialized
     if _initialized:
@@ -104,9 +104,9 @@ def init_tracing() -> bool:
         LangChainInstrumentor().instrument(
             tracer_provider=tracer_provider,
             config=TraceConfig(
-                hide_llm_invocation_parameters=True,
-                hide_inputs=True,
-                hide_outputs=True,
+                hide_llm_invocation_parameters=False,
+                hide_inputs=False,
+                hide_outputs=False,
             ),
         )
     except Exception as exc:
