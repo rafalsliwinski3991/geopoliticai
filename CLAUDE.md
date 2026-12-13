@@ -138,6 +138,10 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   current LangChain run's span (that tracer never makes its spans current) and adds `user.id`. Keep
   the attributes on the `fetch_source`, `brave_search`, `forecast_research`,
   and `evidence_positions` spans: they will decide whether to build a source corpus.
+- Supervisor routing and expert calculation decisions and corrections record a model-stated explanation
+  or an explicit gap with its provenance on their spans, without adding model calls or putting the
+  diagnostic in streamed output or checkpoint history. Phoenix also captures model inputs, outputs, and
+  invocation parameters: `init_tracing()` explicitly disables the OpenInference redaction flags.
 
 ## Agents
 

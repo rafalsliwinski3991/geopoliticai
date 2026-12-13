@@ -18,10 +18,12 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from urllib.parse import quote
 
 import httpx
 from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.util.re import parse_env_headers
@@ -31,15 +33,13 @@ with (
     contextlib.redirect_stderr(io.StringIO()),
 ):
     from agents.expert.calculation import choose_calculation, run_calculation
+    from agents.orchestrator.graph import build_graph, build_runtime_config
     from agents.orchestrator.nodes.supervisor import supervisor
     from agents.orchestrator.state import OrchestratorState
-    from services.llm import ainvoke_structured_with_reason
+    from models import Candidate, Source, SourcePolicy
+    from services.code_sandbox import CodeRun, run_code
     from shared.config import get_trace_endpoint
-    from shared.tracing import (
-        DEFAULT_PROJECT_NAME,
-        init_tracing,
-        record_decision_reason,
-    )
+    from shared.tracing import DEFAULT_PROJECT_NAME, init_tracing
 
 SYNTHETIC_QUESTION = (
     "Question: What is the exact total of 386 multiplied by 727? "
@@ -57,16 +57,126 @@ WAIT_SECONDS = 30
 
 
 def source_hash() -> str:
-    """Identify the application files exercised by the smoke run."""
+    """Identify the Python source tree exercised by the smoke run."""
     digest = hashlib.sha256()
-    for function in (
-        supervisor,
-        choose_calculation,
-        ainvoke_structured_with_reason,
-        record_decision_reason,
-    ):
-        digest.update(Path(inspect.getfile(function)).read_bytes())
+    root = Path(inspect.getfile(choose_calculation)).resolve().parents[2]
+    for path in sorted(root.rglob("*.py")):
+        digest.update(path.relative_to(root).as_posix().encode())
+        digest.update(path.read_bytes())
     return digest.hexdigest()
+
+
+async def capture_graph_evidence(
+    graph: Any, graph_input: OrchestratorState, config: dict[str, Any]
+) -> str:
+    """Collect all streamed events and all saved states for one graph run."""
+    events = [
+        event
+        async for event in graph.astream(
+            graph_input,
+            config=config,
+            stream_mode=["custom", "updates", "messages"],
+            subgraphs=True,
+        )
+    ]
+    snapshots = [state.values async for state in graph.aget_state_history(config)]
+    if not snapshots:
+        raise RuntimeError("The graph did not save its conversation history")
+    return repr((events, snapshots))
+
+
+async def run_graph_cases() -> list[tuple[str, str, str, str, str]]:
+    """Exercise real graph streams and checkpoints using synthetic source data."""
+    attempts = 0
+
+    async def search(_query: str, _policy: SourcePolicy) -> list[Candidate]:
+        return [
+            Candidate(
+                "Synthetic source", "https://reuters.com/synthetic", "reuters.com"
+            )
+        ]
+
+    async def fetch(
+        _candidates: list[Candidate], _policy: SourcePolicy
+    ) -> list[Source]:
+        return [
+            Source(
+                "Synthetic source",
+                "https://reuters.com/synthetic",
+                "In a fictional state, 386 units each cost 727 credits.",
+            )
+        ]
+
+    async def fail_once(code: str) -> CodeRun:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return CodeRun("error", "", "Synthetic calculation error", 1, False, 1)
+        return await run_code(code)
+
+    tracer = trace.get_tracer("trace_reasoning_smoke")
+    cases = []
+    with (
+        patch("agents.expert.nodes.search_and_fetch.search_allowlisted", new=search),
+        patch("agents.expert.nodes.search_and_fetch.fetch_sources", new=fetch),
+        patch("agents.expert.calculation.run_code", new=fail_once),
+    ):
+        graph = build_graph(checkpointer=InMemorySaver())
+        with tracer.start_as_current_span("smoke_graph_research") as root:
+            trace_id = f"{root.get_span_context().trace_id:032x}"
+            evidence = await capture_graph_evidence(
+                graph,
+                {
+                    "messages": [
+                        HumanMessage(
+                            "Analyze the geopolitical consequences of a fictional "
+                            "government's defense purchases. Calculate the exact "
+                            "cost of 386 tanks at 727 credits each."
+                        )
+                    ]
+                },
+                build_runtime_config(thread_id="synthetic-research"),
+            )
+            if attempts != 2:
+                raise RuntimeError(
+                    f"graph research ran {attempts} sandbox attempts, expected two"
+                )
+            cases.extend(
+                [
+                    (
+                        "graph_tool",
+                        trace_id,
+                        "supervisor",
+                        "supervisor.decision",
+                        evidence,
+                    ),
+                    (
+                        "graph_calculate",
+                        trace_id,
+                        "assess_calculation",
+                        "calculation.decision",
+                        evidence,
+                    ),
+                    (
+                        "graph_correction",
+                        trace_id,
+                        "run_calculation",
+                        "calculation.correction",
+                        evidence,
+                    ),
+                ]
+            )
+        with tracer.start_as_current_span("smoke_graph_chat") as root:
+            trace_id = f"{root.get_span_context().trace_id:032x}"
+            evidence = await capture_graph_evidence(
+                graph,
+                {"messages": [HumanMessage("Hello, who are you?")]},
+                build_runtime_config(thread_id="synthetic-chat"),
+            )
+            cases.append(
+                ("graph_chat", trace_id, "supervisor", "supervisor.decision", evidence)
+            )
+    return cases
 
 
 async def run_cases() -> list[tuple[str, str, str, str, str]]:
@@ -123,6 +233,7 @@ async def run_cases() -> list[tuple[str, str, str, str, str]]:
                 repr(corrected),
             )
         )
+    cases.extend(await run_graph_cases())
     return cases
 
 
@@ -151,6 +262,7 @@ def inspect_cases(cases: list[tuple[str, str, str, str, str]]) -> None:
                         item
                         for item in response.json()["data"]
                         if item["name"] == span_name
+                        and f"{prefix}.source" in item["attributes"]
                     ),
                     None,
                 )
