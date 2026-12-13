@@ -62,11 +62,11 @@ def record_decision_reason(
     """Record a model-stated hint, or why one is unavailable, on a span."""
     try:
         if reason:
-            span.set_attribute(f"{prefix}.decision.source", source)
-            span.set_attribute(f"{prefix}.decision.explanation", reason)
+            span.set_attribute(f"{prefix}.source", source)
+            span.set_attribute(f"{prefix}.explanation", reason)
         else:
-            span.set_attribute(f"{prefix}.decision.source", "unavailable")
-            span.set_attribute(f"{prefix}.decision.missing_reason", source)
+            span.set_attribute(f"{prefix}.source", "unavailable")
+            span.set_attribute(f"{prefix}.missing_reason", source)
     except Exception:  # noqa: BLE001 - tracing never fails a request
         logger.debug("Could not record a decision reason.", exc_info=True)
 

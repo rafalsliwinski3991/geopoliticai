@@ -216,13 +216,20 @@ async def supervisor(
                 requested_reason = tc["args"].pop(TRACE_REASON_FIELD, None)
                 summary = provider_summary(res)
                 if summary:
-                    record_decision_reason(span, "supervisor", summary, "provider")
+                    record_decision_reason(
+                        span, "supervisor.decision", summary, "provider"
+                    )
                 elif isinstance(requested_reason, str) and requested_reason.strip():
                     record_decision_reason(
-                        span, "supervisor", requested_reason.strip(), "prompted"
+                        span,
+                        "supervisor.decision",
+                        requested_reason.strip(),
+                        "prompted",
                     )
                 else:
-                    record_decision_reason(span, "supervisor", None, "no_explanation")
+                    record_decision_reason(
+                        span, "supervisor.decision", None, "no_explanation"
+                    )
             if not any(str(tc["args"].get(name, "")).strip() for name in QUERY_ARGS):
                 raise LLMInvocationError("Model returned a tool call with no query.")
             try:
@@ -252,7 +259,7 @@ async def supervisor(
             summary = provider_summary(res)
             record_decision_reason(
                 span,
-                "supervisor",
+                "supervisor.decision",
                 summary,
                 "provider" if summary else "not_safely_separable",
             )

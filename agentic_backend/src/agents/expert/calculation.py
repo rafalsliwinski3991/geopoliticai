@@ -18,13 +18,13 @@ from agents.expert.prompts import (
     CALCULATION_DECISION_PROMPT,
 )
 from services.code_sandbox import CodeRun, run_code
-from services.llm import ainvoke_structured
+from services.llm import ainvoke_structured, ainvoke_structured_with_reason
 from shared.errors import (
     CalculationFailedError,
     LLMInvocationError,
     SandboxUnavailableError,
 )
-from shared.tracing import start_span
+from shared.tracing import record_decision_reason, start_span, tracing_enabled
 
 
 class CalculationDecision(BaseModel):
@@ -70,13 +70,25 @@ async def choose_calculation(
     with start_span("assess_calculation", record_exception=False) as span:
         span.set_attribute("calculation.model", ANSWER_LLM_SETTINGS.model)
         try:
-            decision = await ainvoke_structured(
-                CALCULATION_DECISION_PROMPT,
-                [HumanMessage(prompt)],
-                CalculationDecision,
-                config=config,
-                settings=ANSWER_LLM_SETTINGS,
-            )
+            if tracing_enabled():
+                decision, explanation, source = await ainvoke_structured_with_reason(
+                    CALCULATION_DECISION_PROMPT,
+                    [HumanMessage(prompt)],
+                    CalculationDecision,
+                    config=config,
+                    settings=ANSWER_LLM_SETTINGS,
+                )
+                record_decision_reason(
+                    span, "calculation.decision", explanation, source
+                )
+            else:
+                decision = await ainvoke_structured(
+                    CALCULATION_DECISION_PROMPT,
+                    [HumanMessage(prompt)],
+                    CalculationDecision,
+                    config=config,
+                    settings=ANSWER_LLM_SETTINGS,
+                )
             code = None if decision.code is None else _validate_code(decision.code)
         except LLMInvocationError:
             span.set_attribute("calculation.outcome", "invalid_decision")
@@ -101,23 +113,40 @@ async def run_calculation(
             if result.outcome == "error":
                 reason = "correction"
                 span.set_attribute("calculation.retry_reason", "code_error")
-                correction = await ainvoke_structured(
-                    CALCULATION_CORRECTION_PROMPT,
-                    [
-                        HumanMessage(prompt),
-                        HumanMessage(
-                            delimit_calculation(
-                                "failed_calculation",
-                                code=code,
-                                stderr=result.stderr,
-                                truncated=result.truncated,
-                            )
-                        ),
-                    ],
-                    CalculationRequest,
-                    config=config,
-                    settings=ANSWER_LLM_SETTINGS,
-                )
+                messages = [
+                    HumanMessage(prompt),
+                    HumanMessage(
+                        delimit_calculation(
+                            "failed_calculation",
+                            code=code,
+                            stderr=result.stderr,
+                            truncated=result.truncated,
+                        )
+                    ),
+                ]
+                if tracing_enabled():
+                    (
+                        correction,
+                        explanation,
+                        source,
+                    ) = await ainvoke_structured_with_reason(
+                        CALCULATION_CORRECTION_PROMPT,
+                        messages,
+                        CalculationRequest,
+                        config=config,
+                        settings=ANSWER_LLM_SETTINGS,
+                    )
+                    record_decision_reason(
+                        span, "calculation.correction", explanation, source
+                    )
+                else:
+                    correction = await ainvoke_structured(
+                        CALCULATION_CORRECTION_PROMPT,
+                        messages,
+                        CalculationRequest,
+                        config=config,
+                        settings=ANSWER_LLM_SETTINGS,
+                    )
                 code = _validate_code(correction.code)
                 attempts += 1
                 reason = "sandbox_job"
