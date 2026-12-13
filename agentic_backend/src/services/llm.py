@@ -10,11 +10,12 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langgraph.constants import TAG_NOSTREAM
+from opentelemetry.trace import Span
 from pydantic import BaseModel
 
 from shared.config import DEFAULT_LLM_SETTINGS, LLMSettings
 from shared.errors import LLMInvocationError
-from shared.tracing import provider_summary
+from shared.tracing import provider_summary, record_decision_reason, tracing_enabled
 
 DEFAULT_MAX_RETRIES = 2
 EMPTY_ANSWER_MESSAGE = "Model returned an empty answer."
@@ -194,3 +195,25 @@ async def ainvoke_structured_with_reason(
     if isinstance(requested, str) and requested.strip():
         return value, requested.strip(), "prompted"
     return value, None, "no_explanation"
+
+
+async def ainvoke_structured_traced(
+    system_prompt: str,
+    messages: Sequence[BaseMessage],
+    schema: type[SchemaT],
+    *,
+    span: Span,
+    prefix: str,
+    config: RunnableConfig | None = None,
+    settings: LLMSettings = DEFAULT_LLM_SETTINGS,
+) -> SchemaT:
+    """Record a diagnostic only when tracing is enabled."""
+    if not tracing_enabled():
+        return await ainvoke_structured(
+            system_prompt, messages, schema, config=config, settings=settings
+        )
+    value, explanation, source = await ainvoke_structured_with_reason(
+        system_prompt, messages, schema, config=config, settings=settings
+    )
+    record_decision_reason(span, prefix, explanation, source)
+    return value

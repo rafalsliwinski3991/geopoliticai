@@ -46,15 +46,7 @@ def skip_calculation(monkeypatch: pytest.MonkeyPatch) -> None:
     async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
         return CalculationDecision(code=None)
 
-    async def decide_with_reason(
-        *args: Any, **kwargs: Any
-    ) -> tuple[CalculationDecision, None, str]:
-        return CalculationDecision(code=None), None, "no_explanation"
-
-    monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
-    monkeypatch.setattr(
-        calculation_module, "ainvoke_structured_with_reason", decide_with_reason
-    )
+    monkeypatch.setattr(calculation_module, "ainvoke_structured_traced", decide)
 
 
 class ScriptedExpert:
@@ -83,11 +75,8 @@ class ScriptedExpert:
         self.runs = list(runs)
         monkeypatch.setattr(retrieve_module, "search_allowlisted", self.search)
         monkeypatch.setattr(retrieve_module, "fetch_sources", self.fetch)
-        monkeypatch.setattr(calculation_module, "ainvoke_structured", self.structured)
         monkeypatch.setattr(
-            calculation_module,
-            "ainvoke_structured_with_reason",
-            self.structured_with_reason,
+            calculation_module, "ainvoke_structured_traced", self.structured
         )
         monkeypatch.setattr(calculation_module, "run_code", self.run_code)
         monkeypatch.setattr(
@@ -106,6 +95,8 @@ class ScriptedExpert:
         messages: list[BaseMessage],
         schema: type[BaseModel],
         *,
+        span: Any = None,
+        prefix: str = "",
         config: RunnableConfig | None = None,
         settings: Any = None,
     ) -> BaseModel:
@@ -116,20 +107,6 @@ class ScriptedExpert:
             )
         reply = await self.correction_model.ainvoke(messages, config=config)
         return CalculationRequest(code=reply.text)
-
-    async def structured_with_reason(
-        self,
-        system_prompt: str,
-        messages: list[BaseMessage],
-        schema: type[BaseModel],
-        *,
-        config: RunnableConfig | None = None,
-        settings: Any = None,
-    ) -> tuple[BaseModel, None, str]:
-        result = await self.structured(
-            system_prompt, messages, schema, config=config, settings=settings
-        )
-        return result, None, "no_explanation"
 
     async def run_code(self, code: str) -> CodeRun:
         outcome = self.runs.pop(0)
