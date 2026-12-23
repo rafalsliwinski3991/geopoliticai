@@ -19,6 +19,9 @@ const PIPELINE_ERROR_COPY: Record<number, string> = {
   503: "A research service is temporarily unavailable. Please try again in a few minutes.",
 };
 const GENERIC_ERROR = "Something went wrong. Please try again.";
+// The API caps what it streams, not what it stores, so a reopened thread has it all.
+const TRUNCATED_NOTICE =
+  "This answer is too long to show here in full. Open the conversation again from the sidebar to read all of it.";
 
 let memoryThreadId: string | null = null;
 
@@ -167,16 +170,18 @@ export function useConversation() {
             : previous;
         });
         break;
-      case "result":
+      case "result": {
+        const text = event.truncated ? `${event.output}\n\n${TRUNCATED_NOTICE}` : event.output;
         setMessages((previous) => {
           const last = previous[previous.length - 1];
           if (last && last.role === "assistant" && last.streaming) {
             const copy = previous.slice(0, -1);
-            return [...copy, { ...last, text: event.output, streaming: false }];
+            return [...copy, { ...last, text, streaming: false }];
           }
-          return [...previous, { role: "assistant", text: event.output }];
+          return [...previous, { role: "assistant", text }];
         });
         break;
+      }
       case "error":
         // An error after tokens invalidates the partial answer: a hard
         // pipeline failure must not leave half an answer sitting in the

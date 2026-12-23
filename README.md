@@ -61,8 +61,8 @@ import root. The FastAPI app exposes `GET /api/health`,
 `POST /api/run_pipeline/stream`, and the `/api/threads` read routes, with no
 synchronous pipeline route; it serves no HTML, and nginx serves the chat SPA
 at `/chat`. The streaming endpoint emits SSE `progress`, `token`, `reset`, `result`, and `error`
-events, with `result` carrying `truncated`. `reset` takes back the text sent so far, because the
-model called a tool after writing it.
+events, with `result` carrying `truncated`, which makes the chat page say the answer was cut.
+`reset` takes back the text sent so far, because the model called a tool after writing it.
 
 A second service, `web_backend/`, hosts the Django identity service: accounts
 (allauth, email-only with mandatory verification), the admin, and the

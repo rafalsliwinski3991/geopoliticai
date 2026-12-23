@@ -118,6 +118,25 @@ describe("streaming token display", () => {
     expect(assistants[0]!.text).toBe("Full answer text.");
   });
 
+  it("says so when the API cut the answer, and where to read all of it", async () => {
+    // Arrange: without a notice half an answer reads as a whole one.
+    stubStreaming([[{ type: "result", output: "The first part", truncated: true }]]);
+    const getLatest = await renderHookProbe();
+
+    // Act
+    await act(async () => {
+      await getLatest().send("What changed?");
+    });
+
+    // Assert
+    expect(getLatest().messages.at(-1)).toEqual({
+      role: "assistant",
+      text:
+        "The first part\n\n" +
+        "This answer is too long to show here in full. Open the conversation again from the sidebar to read all of it.",
+    });
+  });
+
   it("a reset frame drops the text streamed before it", async () => {
     // Arrange: the model announced what it would do, then called a tool.
     stubStreaming([
