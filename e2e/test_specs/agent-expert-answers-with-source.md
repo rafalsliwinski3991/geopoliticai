@@ -12,4 +12,4 @@
 - The answer text is not empty.
 - The answer contains at least one link.
 - No error message is shown.
-- The streamed progress includes "Searching and reading sources...", so the expert agent ran.
+- The streamed progress includes a label starting with "Searching the news sources" and "Analysing the sources...", so the news sources were researched and the expert wrote the answer.

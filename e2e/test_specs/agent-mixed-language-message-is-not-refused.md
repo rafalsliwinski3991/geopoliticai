@@ -10,5 +10,5 @@
 ## Expected results
 - The answer is not empty, contains at least one link, and shows no error bubble.
 - The answer does not contain "supports only English and Polish".
-- The streamed progress includes "Searching and reading sources...", so the expert ran.
+- The streamed progress includes "Analysing the sources...", so the expert ran.
 - The meter shows exactly 1 more used than in step 1.

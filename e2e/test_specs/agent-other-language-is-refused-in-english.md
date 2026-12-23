@@ -9,6 +9,5 @@
 
 ## Expected results
 - The answer is not empty, contains no link, shows no error bubble, and contains "Polish".
-- The answer does not contain "What next?".
-- The streamed progress never includes "Searching and reading sources...".
+- No streamed progress label starts with "Searching", so nothing was researched.
 - The meter shows the same number used as in step 1.

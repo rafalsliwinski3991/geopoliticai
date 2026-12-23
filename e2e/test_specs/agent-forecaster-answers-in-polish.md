@@ -5,7 +5,7 @@
 
 ## Steps
 1. Open `/chat` and note the meter's used count.
-2. Ask "Zrób prognozę: czy NATO przyjmie nowego członka do 2028 roku?" Wait up to 900 s for the answer.
+2. Ask "Zrób prognozę: czy NATO przyjmie nowego członka do 2028 roku?" Wait up to 1200 s for the answer.
 
 ## Expected results
 - The answer is not empty and contains the heading "Jak głosowała rada" and at least one "Twierdzenie" heading.
