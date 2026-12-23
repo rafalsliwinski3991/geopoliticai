@@ -273,6 +273,29 @@ def test_the_openrouter_model_stops_retrying_after_150_seconds(
     assert retries.backoff.max_elapsed_time == 150_000
 
 
+@pytest.mark.parametrize(
+    ("effort", "sent"), [("low", {"effort": "low"}), (None, None)], ids=["set", "unset"]
+)
+def test_the_token_cap_and_the_reasoning_effort_reach_the_model(
+    monkeypatch: pytest.MonkeyPatch, effort: str | None, sent: dict[str, str] | None
+) -> None:
+    """A cap that is not sent lets one answer cost any amount, and an effort sent
+    as null is not the provider's default."""
+    # Arrange
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    settings = LLMSettings(
+        model="openai/gpt-6-luna", max_output_tokens=1_234, reasoning_effort=effort
+    )
+
+    # Act
+    model = llm.build_openrouter_model(settings)
+
+    # Assert
+    request = model._default_params
+    assert request["max_completion_tokens"] == 1_234
+    assert request.get("reasoning") == sent
+
+
 def test_the_openrouter_models_tokens_never_reach_the_answer_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -44,8 +44,11 @@ def test_a_model_call_carries_the_conversations_session_id(
     in_a_conversation: None,
 ) -> None:
     """OpenRouter keeps one session on one provider, where the cache is."""
+    # Arrange
+    settings = SETTINGS
+
     # Act
-    model = build_openrouter_model(SETTINGS)
+    model = build_openrouter_model(settings)
 
     # Assert
     assert model.session_id == THREAD_ID
@@ -54,8 +57,11 @@ def test_a_model_call_carries_the_conversations_session_id(
 def test_a_call_outside_a_conversation_has_no_session() -> None:
     """Evals and Studio have no thread; a shared stand-in would pin them all
     to one provider."""
+    # Arrange
+    settings = SETTINGS
+
     # Act
-    model = build_openrouter_model(SETTINGS)
+    model = build_openrouter_model(settings)
 
     # Assert
     assert model.session_id is None
@@ -63,8 +69,11 @@ def test_a_call_outside_a_conversation_has_no_session() -> None:
 
 def test_a_council_member_carries_the_session_id(in_a_conversation: None) -> None:
     """Round 2 repeats round 1's passages, so it should find them cached."""
+    # Arrange
+    member = COUNCIL[0]
+
     # Act
-    client = member_client(COUNCIL[0], COUNCIL[0].model)
+    client = member_client(member, member.model)
 
     # Assert
     assert client.extra_body == {"session_id": THREAD_ID}

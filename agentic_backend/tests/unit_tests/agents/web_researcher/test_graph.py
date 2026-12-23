@@ -328,6 +328,43 @@ async def test_research_whose_every_search_failed_is_a_search_outage(
 
 
 @pytest.mark.anyio
+async def test_one_failed_search_of_two_is_not_a_search_outage(
+    monkeypatch: pytest.MonkeyPatch, web: FakeWeb
+) -> None:
+    """Search worked, so the user is told that nothing usable was found, not to
+    come back when the service is up."""
+
+    # Arrange
+    async def fail_the_first(query: str, policy: SourcePolicy) -> list[Candidate]:
+        web.failing = query == "first"
+        return await web.search(query, policy)
+
+    monkeypatch.setattr(tools_module, "search_allowlisted", fail_the_first)
+    script(
+        monkeypatch,
+        [search(["first", "second"]), AIMessage("None."), AIMessage("None.")],
+    )
+
+    # Act + Assert
+    with pytest.raises(NoSourcesError):
+        await research_web(QUESTION, "news", lambda _: None)
+
+
+@pytest.mark.anyio
+async def test_a_researcher_that_never_searches_found_no_sources(
+    monkeypatch: pytest.MonkeyPatch, web: FakeWeb
+) -> None:
+    """No search failed because none ran, which is no outage either."""
+    # Arrange
+    script(monkeypatch, [AIMessage("I know this already.")])
+
+    # Act + Assert
+    with pytest.raises(NoSourcesError):
+        await research_web(QUESTION, "news", lambda _: None)
+    assert web.searches == []
+
+
+@pytest.mark.anyio
 async def test_a_model_failure_is_an_llm_error(
     monkeypatch: pytest.MonkeyPatch, web: FakeWeb
 ) -> None:

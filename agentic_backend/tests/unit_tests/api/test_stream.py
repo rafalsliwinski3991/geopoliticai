@@ -1375,6 +1375,40 @@ async def test_text_streamed_before_a_tool_call_is_taken_back(
 
 
 @pytest.mark.anyio
+async def test_text_taken_back_does_not_count_against_the_answers_cap(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Counted, a long announcement would leave the real answer cut short."""
+    # Arrange
+    metadata = {"langgraph_node": "model"}
+    tool_call = tool_call_chunk(name="expert", args="{}", id="c", index=0)
+    announcement = "x" * (config.MAX_ANSWER_CHARS - 1)
+
+    class _TalkativeGraph:
+        async def astream(self, *args: Any, **kwargs: Any) -> Any:
+            for message in (
+                AIMessageChunk(content=announcement, id="a"),
+                AIMessageChunk(content="", tool_call_chunks=[tool_call], id="a"),
+                AIMessageChunk(content="The answer.", id="b"),
+            ):
+                yield ((), "messages", (message, metadata))
+
+    monkeypatch.setattr(app.state, "graph", _TalkativeGraph())
+
+    # Act
+    response = await client.post(
+        "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
+    )
+
+    # Assert
+    assert _events(response.text)[-1] == {
+        "type": "result",
+        "output": "The answer.",
+        "truncated": False,
+    }
+
+
+@pytest.mark.anyio
 async def test_a_specialists_text_below_the_root_is_not_the_answer() -> None:
     """A tool's own agent also has a `model` node."""
 

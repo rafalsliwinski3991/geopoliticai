@@ -101,6 +101,7 @@ async def test_a_research_turn_answers_with_the_orchestrators_text(
     # Assert
     assert frames[-1] == {"type": "result", "output": FINAL, "truncated": False}
     assert [f["content"] for f in frames if f["type"] == "token"] == [FINAL]
+    assert "Analysing the sources..." in [f.get("label") for f in frames]
     assert [call[-1] for call in quota.charged()] == [1]
 
 

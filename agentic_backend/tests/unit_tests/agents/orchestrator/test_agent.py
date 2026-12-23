@@ -7,6 +7,9 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+    InMemorySpanExporter,
+)
 
 from agents.deep_forecaster.state import ResearchOutcome
 from agents.orchestrator.agent import build_graph, window_history
@@ -65,6 +68,15 @@ class Conversation:
 
     async def _charge(self, destination: str) -> None:
         self.charges.append(destination)
+
+
+def recorded(spans: InMemorySpanExporter, key: str) -> list[dict[str, Any]]:
+    """Return the attributes of each finished span that recorded `key`, in order."""
+    return [
+        dict(span.attributes)
+        for span in spans.get_finished_spans()
+        if span.attributes and key in span.attributes
+    ]
 
 
 def tool_results(state: dict[str, Any]) -> list[str]:
@@ -462,6 +474,114 @@ async def test_an_unusable_reply_is_an_llm_error(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("blank", [ask_expert, ask_forecaster])
+async def test_a_blank_question_to_a_specialist_is_an_llm_error(
+    monkeypatch: pytest.MonkeyPatch, specialists: FakeSpecialists, blank: Any
+) -> None:
+    """With pages stored nothing else stops it: the specialist would be paid to
+    answer nothing."""
+    # Arrange: the first turn stores both lists' pages.
+    stored = [
+        research_news(),
+        ask_expert(),
+        research_forecasters(),
+        ask_forecaster(),
+        AIMessage(FINAL),
+    ]
+    chat = Conversation(monkeypatch, [*stored, blank("  ")])
+    await chat.ask()
+    charged = list(chat.charges)
+
+    # Act + Assert
+    with pytest.raises(LLMInvocationError):
+        await chat.ask()
+    assert chat.charges == charged
+
+
+@pytest.mark.anyio
+async def test_a_refused_repeat_is_recorded_with_the_tool_that_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    specialists: FakeSpecialists,
+    phoenix_spans: InMemorySpanExporter,
+) -> None:
+    """A trace alone must say why a tool the model called did no work."""
+    # Arrange
+    chat = Conversation(
+        monkeypatch, [research_news(), ask_expert(), ask_expert(), AIMessage(FINAL)]
+    )
+
+    # Act
+    await chat.ask()
+
+    # Assert
+    outcomes = [
+        (span["tool.name"], span["tool.outcome"])
+        for span in recorded(phoenix_spans, "tool.outcome")
+    ]
+    assert outcomes == [
+        ("web_researcher", "researched"),
+        ("expert", "answered"),
+        ("expert", "refused_repeat"),
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("replies", "reason"),
+    [
+        ([AIMessage("  ")], "empty_answer"),
+        ([ask_expert(), AIMessage("From memory.")], "unresearched_answer"),
+        ([research_news(), AIMessage("From the findings.")], "unused_research"),
+    ],
+    ids=["empty", "research skipped", "specialist skipped"],
+)
+async def test_a_refused_answer_is_recorded_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    specialists: FakeSpecialists,
+    phoenix_spans: InMemorySpanExporter,
+    replies: list[AIMessage],
+    reason: str,
+) -> None:
+    """The user sees one message for all of these; only the trace tells them apart."""
+    # Arrange
+    chat = Conversation(monkeypatch, list(replies))
+
+    # Act
+    with pytest.raises(LLMInvocationError):
+        await chat.ask()
+
+    # Assert
+    last_call = recorded(phoenix_spans, "orchestrator.model_call")[-1]
+    assert last_call["orchestrator.refused"] == reason
+
+
+@pytest.mark.anyio
+async def test_a_dropped_second_tool_call_is_counted(
+    monkeypatch: pytest.MonkeyPatch,
+    specialists: FakeSpecialists,
+    phoenix_spans: InMemorySpanExporter,
+) -> None:
+    """The model asked for two tools and one ran; without the count the trace
+    looks as if it asked for one."""
+    # Arrange
+    both = calls(
+        ("web_researcher", {"question": "q", "sources": "news"}),
+        ("web_researcher", {"question": "q", "sources": "forecasters"}),
+    )
+    chat = Conversation(monkeypatch, [both, ask_expert(), AIMessage(FINAL)])
+
+    # Act
+    await chat.ask()
+
+    # Assert
+    dropped = [
+        span.get("orchestrator.dropped_calls")
+        for span in recorded(phoenix_spans, "orchestrator.model_call")
+    ]
+    assert dropped == [1, 0, None]
+
+
+@pytest.mark.anyio
 async def test_a_tools_pipeline_error_reaches_the_caller(
     monkeypatch: pytest.MonkeyPatch, specialists: FakeSpecialists
 ) -> None:
@@ -497,6 +617,24 @@ def test_an_unanswered_tool_call_is_closed_before_the_next_question() -> None:
         HumanMessage,
     ]
     assert window[2].text == "Tool execution for web_researcher was cancelled."
+
+
+def test_an_answer_from_before_the_cutover_is_read_from_its_artifact() -> None:
+    """Old conversations kept the answer there and a placeholder as the message,
+    so a follow-up would refer to an answer the model cannot see."""
+    # Arrange
+    asked = call("run_expert", query="q")
+    result = ToolMessage(
+        "The answer was shown to the user.",
+        tool_call_id=asked.tool_calls[0]["id"],
+        artifact={"text": "Old analysis."},
+    )
+
+    # Act
+    window = window_history([HumanMessage("q"), asked, result])
+
+    # Assert
+    assert window[-1].text == "Old analysis."
 
 
 def test_the_history_window_never_starts_with_a_tool_result() -> None:

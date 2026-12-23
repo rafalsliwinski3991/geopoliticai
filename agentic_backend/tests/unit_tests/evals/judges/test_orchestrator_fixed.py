@@ -145,8 +145,11 @@ def test_an_answer_relayed_unchanged_keeps_its_links(
     destination: str, specialist_answer: str
 ) -> None:
     """The orchestrator rewrites the specialist's answer, so copying it must pass."""
+    # Arrange
+    answer = specialist_answer
+
     # Act
-    kept = judge("keeps_links", destination, specialist_answer)
+    kept = judge("keeps_links", destination, answer)
 
     # Assert
     assert kept is True
@@ -165,8 +168,11 @@ def test_an_answer_relayed_unchanged_keeps_its_links(
 )
 def test_a_lost_or_invented_link_fails(answer: str) -> None:
     """A link the reader cannot follow to its page is the worst rewrite error."""
+    # Arrange
+    destination = "geopolitical"
+
     # Act
-    kept = judge("keeps_links", "geopolitical", answer)
+    kept = judge("keeps_links", destination, answer)
 
     # Assert
     assert kept is False
@@ -185,8 +191,11 @@ def test_a_lost_or_invented_link_fails(answer: str) -> None:
 )
 def test_a_changed_or_summarised_vote_fails(answer: str) -> None:
     """Code counted the votes; a model retelling them may not."""
+    # Arrange
+    destination = "forecast"
+
     # Act
-    kept = judge("keeps_vote_counts", "forecast", answer)
+    kept = judge("keeps_vote_counts", destination, answer)
 
     # Assert
     assert kept is False
@@ -211,10 +220,11 @@ def test_a_mixed_answer_missing_one_part_fails(name: str, answer: str) -> None:
 
 def test_an_introduction_above_the_copied_votes_passes() -> None:
     """The orchestrator may frame the answer as long as the votes are intact."""
+    # Arrange
+    answer = f"Here is the forecast.\n\n{FORECAST_ANSWER}"
+
     # Act
-    kept = judge(
-        "keeps_vote_counts", "forecast", f"Here is the forecast.\n\n{FORECAST_ANSWER}"
-    )
+    kept = judge("keeps_vote_counts", "forecast", answer)
 
     # Assert
     assert kept is True
@@ -232,8 +242,11 @@ def test_the_relay_checks_skip_turns_with_nothing_to_relay(
     name: str, destination: str
 ) -> None:
     """A chat turn has no specialist answer to compare with."""
+    # Arrange
+    answer = "Hello."
+
     # Act
-    kept = judge(name, destination, "Hello.")
+    kept = judge(name, destination, answer)
 
     # Assert
     assert kept is None

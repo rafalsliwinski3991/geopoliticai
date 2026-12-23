@@ -39,8 +39,11 @@ def test_every_page_the_case_needs_must_be_read(
     needed: list[str], passes: bool
 ) -> None:
     """The specialist writes from the pages alone, so a missed one is lost."""
+    # Arrange
+    expected = {"read": needed}
+
     # Act
-    verdict = judge("reads_expected_pages", {"read": needed})
+    verdict = judge("reads_expected_pages", expected)
 
     # Assert
     assert verdict is passes
@@ -55,8 +58,11 @@ def test_one_forecaster_who_covers_the_question_must_be_searched(
     wanted: list[str], passes: bool
 ) -> None:
     """The council votes on what the chosen forecasters wrote."""
+    # Arrange
+    expected = {"forecasters": wanted}
+
     # Act
-    verdict = judge("picks_an_expected_forecaster", {"forecasters": wanted})
+    verdict = judge("picks_an_expected_forecaster", expected)
 
     # Assert
     assert verdict is passes
