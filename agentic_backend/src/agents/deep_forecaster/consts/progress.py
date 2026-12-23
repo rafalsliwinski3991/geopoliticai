@@ -6,7 +6,6 @@ a title, or a URL.
 """
 
 PROGRESS_NODE = "deep_forecaster"
-RESEARCH_LABEL = "Planning the research..."
 CLAIMS_LABEL = "Drafting the claims..."
 ROUND_LABEL = "Council voting, round {round} of 2..."
 WRITE_LABEL = "Writing the analysis..."

@@ -16,7 +16,7 @@ from shared.config import LLMSettings
 # choosing the paragraphs is why it gets 120 s, not 90 (user decision
 # 2026-10-01). The timeout equals `LIMITS.claims_seconds`.
 CLAIMS_LLM_SETTINGS = LLMSettings(
-    model="gpt-5.4-mini",
+    model="openai/gpt-5.4-mini",
     temperature=None,
     timeout_seconds=120.0,
     max_output_tokens=8_192,
@@ -25,7 +25,7 @@ CLAIMS_LLM_SETTINGS = LLMSettings(
 
 # The analysis the reader sees, from the claims, the tally and every source.
 WRITE_LLM_SETTINGS = LLMSettings(
-    model="gpt-5.4-mini",
+    model="openai/gpt-5.4-mini",
     temperature=None,
     timeout_seconds=150.0,
     max_output_tokens=16_384,
@@ -84,12 +84,12 @@ class ForecastLimits:
     """Caps on one forecast (brainstorm 2026Sep30 §3, F3, F7).
 
     Only `wall_seconds` is a hard error (`ResearchLimitError`, 504). Research
-    has its own budget in `agents/web_researcher/config.py`.
+    runs before the forecast, on its own budget in
+    `agents/web_researcher/config.py`.
 
-    The step budgets add up to at least 30 s less than the wall: research 240
-    + claims 120 + council round 1 of two 100 s tries + round 2 of one 100 s
-    try + writing 150 = 810 s, under the 840 s wall, which is under the
-    browser's abort (`frontend/chat/src/lib/sse.ts`). A member whose first
+    The step budgets add up to at least 30 s less than the wall: claims 120 +
+    council round 1 of two 100 s tries + round 2 of one 100 s try + writing
+    150 = 570 s, under the 840 s wall. A member whose first
     answer cannot be counted is asked once more in round 1 (brainstorm
     2026Oct19 Q1). The slack covers the unbudgeted work (tally, verify), so a
     forecast whose every step uses its whole budget still finishes instead of

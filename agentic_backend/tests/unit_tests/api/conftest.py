@@ -138,15 +138,17 @@ def _events(body: str) -> list[dict[str, Any]]:
 
 
 def _turn_stream(
-    destination: Any, *events: stream.StreamEvent, error: BaseException | None = None
+    destination: str | None,
+    *events: stream.StreamEvent,
+    error: BaseException | None = None,
 ) -> Callable[..., AsyncIterator[stream.StreamEvent]]:
-    """Build a fake `_astream_answer` for one turn: the counted frame, then
-    the case's events or a raise."""
+    """Build a fake `_astream_answer` for one turn: the charge a tool makes, then
+    the case's events or a raise. `None` is a one-unit research step."""
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination=destination)
+        await context.charge(destination or "geopolitical")
         for event in events:
             yield event
         if error is not None:

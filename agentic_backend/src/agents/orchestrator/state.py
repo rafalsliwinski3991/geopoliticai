@@ -1,26 +1,44 @@
-"""The orchestrator agent's conversation state."""
+"""The orchestrator agent's conversation state and per-turn context."""
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
 
-from langchain_core.messages import AnyMessage, HumanMessage
-from langgraph.graph.message import add_messages
-from typing_extensions import NotRequired, TypedDict
+from langchain.agents import AgentState
+from langchain_core.messages import HumanMessage
+from typing_extensions import NotRequired
 
+from models import Source
 from shared.text import squash_whitespace
 
-Destination = Literal["geopolitical", "deep", "forecast", "other"]
+# Takes the research destination ("geopolitical" or "forecast"), and raises when
+# the user or the site has no room for it.
+ChargeTurn = Callable[[str], Awaitable[None]]
 
 
-class OrchestratorState(TypedDict):
-    """The orchestrator's conversation state."""
+class OrchestratorState(AgentState[Any]):
+    """One conversation: its messages and the latest pages read per source list.
 
-    messages: Annotated[list[AnyMessage], add_messages]
-    destination: NotRequired[Destination]
+    Only the latest pages of each list are kept; a new search replaces them.
+    """
+
+    news_pages: NotRequired[list[Source]]
+    forecaster_pages: NotRequired[list[Source]]
+    # How the search behind `forecaster_pages` went, as `ResearchOutcome`'s
+    # fields in a plain dict: the checkpoint serializer refuses unlisted types.
+    forecaster_research: NotRequired[dict[str, Any]]
 
 
-def build_initial_orchestrator_state(query: str) -> OrchestratorState:
+@dataclass
+class OrchestratorContext:
+    """One turn's run context. Without `charge` (Studio, evals) nothing is counted."""
+
+    charge: ChargeTurn | None = None
+
+
+def build_initial_orchestrator_state(query: str) -> dict[str, Any]:
     """Return the input for one turn: exactly one new human message.
 
     The `add_messages` reducer appends this to whatever the checkpointer

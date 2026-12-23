@@ -12,7 +12,7 @@ import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from agents.orchestrator.graph import build_runtime_config
+from agents.orchestrator import build_runtime_config
 from api import app as app_module
 from api import rate_limit
 from db.web.sql import claim_thread, find_owned_thread_created_at
@@ -119,22 +119,20 @@ async def seed_history(user_id: int, thread_id: str) -> None:
                 AIMessage(OLD_FOOTER),
             ]
         },
-        as_node="supervisor",
+        as_node="model",
     )
 
 
 @pytest.fixture
 def chat_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    supervisor = import_module("agents.orchestrator.nodes.supervisor")
+    supervisor = import_module("agents.orchestrator.agent")
 
     class ChatRouter(FakeListChatModel):
         def bind_tools(self, *args: object, **kwargs: object) -> "ChatRouter":
             return self
 
     monkeypatch.setattr(
-        supervisor,
-        "_build_supervisor_client",
-        lambda: ChatRouter(responses=[CHAT_ANSWER]),
+        supervisor, "build_model", lambda: ChatRouter(responses=[CHAT_ANSWER])
     )
 
 

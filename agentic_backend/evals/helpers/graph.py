@@ -1,19 +1,22 @@
-"""Graph-running helpers shared by the evals: recorded pages, recorded messages, and paused threads."""
+"""Graph-running helpers shared by the evals: recorded pages, messages, and specialists."""
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from typing import Any
 from unittest.mock import patch
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 
-from models import Candidate, Source, SourcePolicy
+from agents.web_researcher.state import Research
+from models import Source
 
-# The node imports both functions by name, so they are patched where it looks them up.
-SEARCH_NODE_MODULE = "agents.expert.nodes.search_and_fetch"
+# Each tool module imports the work it calls by name, so that is where it is
+# patched. The package's attribute of the same name is the tool itself.
+TOOLS_MODULE = "agents.orchestrator.tools"
 # The two roles a dataset conversation may hold, and the message each becomes.
 MESSAGE_TYPES: dict[str, type[HumanMessage] | type[AIMessage]] = {
     "user": HumanMessage,
@@ -48,38 +51,42 @@ def load_messages(raw: Sequence[Mapping[str, str]]) -> list[AnyMessage]:
 
 
 @contextmanager
-def replay_sources(recorded: list[Source] | None) -> Iterator[None]:
-    """Replace the expert's live retrieval with a case's recorded pages.
+def record_specialists(asked: dict[str, str]) -> Iterator[None]:
+    """Stand in for the supervisor's three tools' work and record their questions.
 
-    Every search returns the whole recorded set (brainstorm Q5b), so fixed
-    evals test answer behavior without calling Brave.
+    The orchestrator eval judges routing, so nothing is searched and no
+    specialist model runs. `asked` gets the question each one was handed,
+    keyed by the researcher's source list or the specialist's name.
     """
 
-    def sources() -> list[Source]:
-        if recorded is None:
-            raise RuntimeError(
-                "The expert was called, but this example has no recorded sources."
-            )
-        return recorded
+    async def research_web(question: str, source_list: str, writer: Any) -> Research:
+        asked[source_list] = question
+        page = Source("Recorded page", "https://recorded.example/", question)
+        return Research(
+            pages=[page],
+            findings=f"One page was read about: {question}",
+            searches=1,
+            failed_searches=0,
+            timed_out=False,
+        )
 
-    async def search_allowlisted(query: str, policy: SourcePolicy) -> list[Candidate]:
-        return [
-            Candidate(title=source.title, url=source.url, domain="recorded")
-            for source in sources()
-        ]
+    async def write_expert_answer(question: str, pages: list[Source]) -> str:
+        asked["expert"] = question
+        return "The expert's answer."
 
-    async def fetch_sources(
-        candidates: Sequence[Candidate], policy: SourcePolicy
-    ) -> list[Source]:
-        # Return only requested URLs so the recorded retrieval mirrors the
-        # expert's actual candidate selection.
-        wanted = {candidate.url for candidate in candidates}
-        return [source for source in sources() if source.url in wanted]
+    async def forecast(question: str, pages: list[Source], research: Any) -> str:
+        asked["deep_forecaster"] = question
+        return "The forecast."
 
-    with (
-        patch(f"{SEARCH_NODE_MODULE}.search_allowlisted", search_allowlisted),
-        patch(f"{SEARCH_NODE_MODULE}.fetch_sources", fetch_sources),
-    ):
+    stubs = (
+        ("web_researcher", "research_web", research_web),
+        ("expert", "write_expert_answer", write_expert_answer),
+        ("deep_forecaster", "forecast", forecast),
+    )
+    with ExitStack() as stack:
+        for module, name, stub in stubs:
+            target = importlib.import_module(f"{TOOLS_MODULE}.{module}")
+            stack.enter_context(patch.object(target, name, stub))
         yield
 
 

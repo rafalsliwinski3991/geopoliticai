@@ -9,7 +9,6 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import NodeTimeoutError
 from langgraph.graph import END, START, StateGraph
@@ -25,14 +24,12 @@ from agents.deep_forecaster.models import (
     ClaimDiscussion,
     EvidenceRef,
 )
-from agents.deep_forecaster.state import ForecastRun
-from agents.web_researcher.state import ResearchRun
+from agents.deep_forecaster.state import ForecastRun, ResearchOutcome
 from models import Source
 from shared.errors import (
     LLMInvocationError,
     NoSourcesError,
     ResearchLimitError,
-    SearchUnavailableError,
 )
 from shared.frames import ProgressFrame
 from unit_tests.agents.deep_forecaster.conftest import (
@@ -50,9 +47,7 @@ from unit_tests.agents.deep_forecaster.conftest import (
     sources,
 )
 
-researcher_module: Any = importlib.import_module("agents.web_researcher.graph")
 graph_module: Any = importlib.import_module("agents.deep_forecaster.graph")
-research_node: Any = importlib.import_module("agents.deep_forecaster.nodes.research")
 draft_claims_node: Any = importlib.import_module(
     "agents.deep_forecaster.nodes.draft_claims"
 )
@@ -62,7 +57,6 @@ write_analysis_node: Any = importlib.import_module(
 council_module: Any = importlib.import_module("agents.deep_forecaster.council.members")
 
 STEP_NAMES = [
-    "research",
     "draft_claims",
     "council_round_1",
     "council_round_2",
@@ -81,6 +75,8 @@ TOMORROW = TODAY + timedelta(days=1)
 SHORT_STEP_SECONDS = 0.05
 SHORT_MEMBER_SECONDS = 0.05
 SHORT_WALL_SECONDS = 0.2
+
+SEARCHED = ResearchOutcome(searches=2, failed_searches=0, timed_out=False)
 
 
 def n_claims(count: int) -> list[Claim]:
@@ -119,12 +115,12 @@ def four_vote_ballot() -> Ballot:
     )
 
 
-def test_the_graph_has_exactly_the_seven_steps() -> None:
+def test_the_graph_has_exactly_the_six_steps() -> None:
     assert [name for name, _, _ in graph_module.STEPS] == STEP_NAMES
 
 
 def test_the_steps_run_in_a_fixed_chain() -> None:
-    """The edges are the seven-step chain plus exactly one backward edge.
+    """The edges are the six-step chain plus exactly one backward edge.
 
     It cannot loop: `verify` raises on a second defect, so `write_analysis`
     runs at most twice. The comparison uses `(source, target)` pairs only, as
@@ -134,8 +130,7 @@ def test_the_steps_run_in_a_fixed_chain() -> None:
     graph = graph_module.build_graph()
     edges = {(edge.source, edge.target) for edge in graph.get_graph().edges}
     assert edges == {
-        ("__start__", "research"),
-        ("research", "draft_claims"),
+        ("__start__", "draft_claims"),
         ("draft_claims", "council_round_1"),
         ("council_round_1", "council_round_2"),
         ("council_round_2", "tally"),
@@ -153,7 +148,7 @@ def test_no_step_is_named_like_an_answer_node() -> None:
 
 
 def test_build_graph_needs_no_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     graph_module.build_graph()
 
 
@@ -182,7 +177,7 @@ async def test_forecast_returns_the_answer(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     # Act
-    answer = await graph_module.forecast("Will it happen?")
+    answer = await graph_module.forecast("Will it happen?", sources(), SEARCHED)
     # Assert
     assert answer == "The answer."
     assert recorded["config"] is capped_run.NO_CHECKPOINTER_CONFIG
@@ -213,7 +208,7 @@ async def test_the_wall_cap_names_the_step(monkeypatch: pytest.MonkeyPatch) -> N
     )
     # Act
     with pytest.raises(ResearchLimitError) as raised:
-        await graph_module.forecast("Will it happen?")
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
     # Assert
     assert raised.value.status == 504
     assert str(raised.value).endswith("during this step: Council voting, round 1 of 2.")
@@ -232,7 +227,7 @@ async def test_an_inner_timeout_is_llm_invocation_error(
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     with pytest.raises(LLMInvocationError, match="The forecast failed."):
-        await graph_module.forecast("Will it happen?")
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
 
 
 @pytest.mark.anyio
@@ -248,7 +243,7 @@ async def test_a_step_timeout_is_a_research_limit_error(
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     with pytest.raises(ResearchLimitError) as raised:
-        await graph_module.forecast("Will it happen?")
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
     assert raised.value.status == 504
     assert "90-second" in str(raised.value)
     assert "Drafting the claims" in str(raised.value)
@@ -266,7 +261,7 @@ async def test_a_pipeline_error_keeps_its_status(
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     with pytest.raises(NoSourcesError):
-        await graph_module.forecast("Will it happen?")
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
 
 
 @pytest.mark.anyio
@@ -281,32 +276,20 @@ async def test_an_arbitrary_failure_is_llm_invocation_error(
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     with pytest.raises(LLMInvocationError, match="The forecast failed."):
-        await graph_module.forecast("Will it happen?")
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
 
 
 @pytest.mark.anyio
 async def test_a_forecast_runs_every_step_once_inside_a_checkpointed_parent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The research step: a fake agent that records two sources on two hosts.
-    def mutate(run: ResearchRun) -> None:
-        run.searches = 2
-        run.pages["https://a.example/1"] = Source(
+    pages = [
+        Source(
             "A article", "https://a.example/1", "Alpha one.\nAlpha two.\nAlpha three."
-        )
-        run.pages["https://b.example/2"] = Source(
-            "B article", "https://b.example/2", "Beta one.\nBeta two.\nBeta three."
-        )
-
-    class FakeAgent:
-        def __init__(self, run: ResearchRun) -> None:
-            self.run = run
-
-        async def ainvoke(self, agent_input: Any, *, config: Any = None) -> Any:
-            mutate(self.run)
-            return {"messages": [AIMessage("")]}
-
-    monkeypatch.setattr(researcher_module, "build_agent", lambda run: FakeAgent(run))
+        ),
+        Source("B article", "https://b.example/2", "Beta one.\nBeta two.\nBeta three."),
+    ]
+    searched = ResearchOutcome(searches=2, failed_searches=0, timed_out=False)
 
     # The two structured calls: claims, then the analysis.
     async def fake_claims(
@@ -373,7 +356,7 @@ async def test_a_forecast_runs_every_step_once_inside_a_checkpointed_parent(
     saver = InMemorySaver()
 
     async def parent_node(state: ParentState) -> dict[str, Any]:
-        answer = await graph_module.forecast("Will it happen?")
+        answer = await graph_module.forecast("Will it happen?", pages, searched)
         return {"answer": answer}
 
     builder: Any = StateGraph(ParentState, context_schema=ForecastRun)
@@ -385,14 +368,12 @@ async def test_a_forecast_runs_every_step_once_inside_a_checkpointed_parent(
     labels: list[str] = []
     from agents.deep_forecaster.consts.progress import (
         CLAIMS_LABEL,
-        RESEARCH_LABEL,
         ROUND_LABEL,
         VERIFY_LABEL,
         WRITE_LABEL,
     )
 
     expected_labels = [
-        RESEARCH_LABEL,
         CLAIMS_LABEL,
         ROUND_LABEL.format(round=1),
         ROUND_LABEL.format(round=2),
@@ -442,56 +423,6 @@ async def test_a_forecast_runs_every_step_once_inside_a_checkpointed_parent(
     async for checkpoint in saver.alist({"configurable": {"thread_id": "t"}}):
         namespaces.add(checkpoint.config["configurable"]["checkpoint_ns"])
     assert namespaces == {""}
-
-
-@pytest.mark.anyio
-async def test_a_forecast_that_reads_no_source_fails_before_drafting(
-    rig: ForecastRig,
-) -> None:
-    """Research that reads nothing is a 422: no claims are drafted on thin air."""
-    # Arrange
-    rig.sources = []
-    # Act
-    with pytest.raises(NoSourcesError) as raised:
-        await rig.run()
-    # Assert
-    assert raised.value.status == 422
-    assert str(raised.value) == ("No readable page on this question was found.")
-    assert rig.drafter_calls == 0
-
-
-@pytest.mark.anyio
-async def test_a_forecast_whose_every_search_failed_reports_an_outage(
-    rig: ForecastRig,
-) -> None:
-    """Every search failing is an outage (503), not an empty-reading 422."""
-    # Arrange
-    rig.sources = []
-    rig.searches = 3
-    rig.failed_searches = 3
-    # Act
-    with pytest.raises(SearchUnavailableError) as raised:
-        await rig.run()
-    # Assert
-    assert raised.value.status == 503
-    assert str(raised.value) == "Every search for this research failed."
-    assert rig.drafter_calls == 0
-
-
-@pytest.mark.anyio
-async def test_a_crashed_research_agent_fails_the_forecast(
-    rig: ForecastRig,
-) -> None:
-    """A research crash is a 502 naming the research step, never a partial forecast."""
-    # Arrange
-    rig.research_error = RuntimeError("boom")
-    # Act
-    with pytest.raises(LLMInvocationError) as raised:
-        await rig.run()
-    # Assert
-    assert raised.value.status == 502
-    assert str(raised.value) == "The research failed."
-    assert rig.drafter_calls == 0
 
 
 @pytest.mark.anyio

@@ -19,12 +19,15 @@ class ScriptedModel(BaseChatModel):
 
     responses: list[Any]
     prompts: list[list[BaseMessage]] = Field(default_factory=list)
+    bound: list[dict[str, Any]] = Field(default_factory=list)
 
     @property
     def _llm_type(self) -> str:
         return "scripted"
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> ScriptedModel:
+        """Accept the agent's tools; the script decides what is called."""
+        self.bound.append(kwargs)
         return self
 
     def _generate(

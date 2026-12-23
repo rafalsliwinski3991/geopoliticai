@@ -34,7 +34,7 @@ def test_forecast_synthesis_does_not_call_the_retired_model() -> None:
     models = tuple(item.model for item in settings)
 
     # Assert
-    assert models == ("gpt-5.4-mini", "gpt-5.4-mini")
+    assert models == ("openai/gpt-5.4-mini", "openai/gpt-5.4-mini")
 
 
 def test_the_drafter_gets_one_redraft() -> None:

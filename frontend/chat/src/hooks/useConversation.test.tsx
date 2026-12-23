@@ -117,6 +117,27 @@ describe("streaming token display", () => {
     expect(assistants).toHaveLength(1);
     expect(assistants[0]!.text).toBe("Full answer text.");
   });
+
+  it("a reset frame drops the text streamed before it", async () => {
+    // Arrange: the model announced what it would do, then called a tool.
+    stubStreaming([
+      [
+        { type: "token", content: "Let me look. " },
+        { type: "reset" },
+        { type: "token", content: "The answer." },
+      ],
+    ]);
+    const getLatest = await renderHookProbe();
+
+    // Act
+    await act(async () => {
+      await getLatest().send("What changed?");
+    });
+
+    // Assert
+    const assistants = getLatest().messages.filter((message) => message.role === "assistant");
+    expect(assistants.map((message) => message.text)).toEqual(["The answer."]);
+  });
 });
 
 describe("turn boundaries", () => {

@@ -102,7 +102,7 @@ def test_an_invalid_cutoff_is_rejected(
 
 def test_default_llm_settings_values() -> None:
     # Assert
-    assert DEFAULT_LLM_SETTINGS.model == "gpt-4o-mini"
+    assert DEFAULT_LLM_SETTINGS.model == "openai/gpt-6-luna"
     assert DEFAULT_LLM_SETTINGS.temperature == 0.0
     assert DEFAULT_LLM_SETTINGS.timeout_seconds == 60.0
     assert DEFAULT_LLM_SETTINGS.max_output_tokens == 16_384
@@ -119,7 +119,7 @@ def test_llm_settings_is_overridable_per_call_site() -> None:
     assert overridden.temperature == 0.7
     assert overridden.timeout_seconds == 30.0
     assert overridden.max_output_tokens == 1024
-    assert DEFAULT_LLM_SETTINGS.model == "gpt-4o-mini"
+    assert DEFAULT_LLM_SETTINGS.model == "openai/gpt-6-luna"
 
 
 def test_reasoning_effort_is_overridable_per_call_site() -> None:
@@ -240,7 +240,6 @@ def test_the_api_accepts_council_access_without_a_native_gemini_key(
     from shared.config import require_env
 
     for key in (
-        "OPENAI_API_KEY",
         "BRAVE_SEARCH_KEY",
         "JWT_SIGNING_KEY",
         "OPENROUTER_API_KEY",
@@ -259,7 +258,7 @@ def test_the_api_requires_openrouter_for_the_council(
     # Arrange
     from shared.config import require_env
 
-    for key in ("OPENAI_API_KEY", "BRAVE_SEARCH_KEY", "JWT_SIGNING_KEY"):
+    for key in ("BRAVE_SEARCH_KEY", "JWT_SIGNING_KEY"):
         monkeypatch.setenv(key, "test")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 

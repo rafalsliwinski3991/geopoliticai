@@ -69,7 +69,6 @@ jobs:
       matrix:
         eval: ${{ fromJson(needs.plan.outputs.evals) }}
     env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       BRAVE_SEARCH_KEY: ${{ secrets.BRAVE_SEARCH_KEY }}
       # The VPS Phoenix: https://politicalagent.eu/phoenix/v1/traces

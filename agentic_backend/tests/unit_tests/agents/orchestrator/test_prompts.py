@@ -9,7 +9,7 @@ from agents.orchestrator.prompts import (
 
 @pytest.mark.parametrize(
     "tool_name",
-    ["run_expert", "run_deep_forecaster"],
+    ["web_researcher", "expert", "deep_forecaster"],
 )
 def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
     # Arrange
@@ -38,12 +38,14 @@ def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
         "other than English or Polish",
         "whatever the earlier turns were",
         "never in Polish, even when the earlier turns and replies were Polish",
-        "search_query",
+        "written in English",
+        "Copy every markdown link exactly",
+        "keep every claim, verdict, vote count",
         "merely asks about the future",
         "Examples (the entities are made up",
         "Only rules 1 and 8 override this",
         "adds nothing to the query",
-        "never `run_deep_forecaster`",
+        "never `deep_forecaster`",
         "not by the question's tense",
         'including a short follow-up such as "and Montenegro?"',
         '"the full picture"',
@@ -67,7 +69,7 @@ def test_supervisor_prompt_routes_depth_requests_to_the_regular_expert() -> None
 
     # Act
     describes_expert = "For quick or in-depth research" in prompt
-    offers_retired_tool = "run_deep_expert" in prompt
+    offers_retired_tool = "run_deep_expert" in prompt or "run_expert" in prompt
     describes_sticky_depth = "same-topic follow-up continuing an earlier deep" in prompt
 
     # Assert

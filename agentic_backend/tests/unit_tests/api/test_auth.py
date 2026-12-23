@@ -158,7 +158,7 @@ async def test_bearer_with_nothing_after_it_is_401() -> None:
 def test_require_env_fails_closed_without_the_signing_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     monkeypatch.setenv("BRAVE_SEARCH_KEY", "k")
     monkeypatch.delenv("JWT_SIGNING_KEY", raising=False)
     with pytest.raises(ValueError, match="JWT_SIGNING_KEY"):

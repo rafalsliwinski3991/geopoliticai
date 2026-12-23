@@ -8,31 +8,21 @@ from __future__ import annotations
 
 from shared.config import LLMSettings
 
-# The supervisor also answers chat turns, so it keeps the 4_096-token ceiling
-# the retired chat branch had: a sourceless answer of sixteen thousand tokens
-# is a bug. Reasoning tokens count against both ceilings on a reasoning model,
-# hence `reasoning_effort`.
-# The footer's 250 once left an empty reply (the reasoning used them all) and
-# the static English menu shipped to a Polish user.
+# The supervisor writes every final answer, a whole forecast included, so its
+# ceiling and timeout are those of a long answer.
 SUPERVISOR_LLM_SETTINGS: LLMSettings = LLMSettings(
-    model="gpt-5.4-mini",
+    model="openai/gpt-6-luna",
     temperature=None,
-    max_output_tokens=4_096,
-    reasoning_effort="none",
+    timeout_seconds=180.0,
+    max_output_tokens=16_384,
+    reasoning_effort="low",
 )
 
-FOOTER_LLM_SETTINGS: LLMSettings = LLMSettings(
-    model="gpt-5.4-mini",
-    temperature=None,
-    max_output_tokens=2_000,
-    reasoning_effort="none",
-)
+# The most model calls one turn may make. Both specialists take five (two
+# searches, two specialists, the answer); the rest is room to correct itself.
+MAX_MODEL_CALLS = 8
 
-# A chat turn is two messages and a research turn four (the user message, the
-# tool call, the tool result, the footer). Counting turns bounds the number of
-# exchanges, not their size: a single expert answer
-# may run to `ANSWER_LLM_SETTINGS.max_output_tokens`, so ten turns can still be
-# a very large payload. This is a cheap bound, deliberately, not a cost budget
-# (brainstorm Q14 — accepted risk).
-HISTORY_WINDOW_TURNS = 10
-HISTORY_WINDOW_MESSAGES = HISTORY_WINDOW_TURNS * 4
+# A chat turn is two messages and a research turn six (the question, two tool
+# calls with their results, the answer). Counting messages bounds the number of
+# exchanges, not their size: a cheap bound, deliberately, not a cost budget.
+HISTORY_WINDOW_MESSAGES = 40

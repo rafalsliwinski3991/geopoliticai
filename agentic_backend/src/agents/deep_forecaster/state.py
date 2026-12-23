@@ -59,11 +59,11 @@ class ResearchOutcome:
 
 
 class ForecastState(TypedDict):
-    """One forecast's state. `question` is the only input; each step adds its key."""
+    """One forecast's state. The first three keys are input; each step adds its own."""
 
     question: str
-    sources: NotRequired[list[Source]]
-    research: NotRequired[ResearchOutcome]
+    sources: list[Source]
+    research: ResearchOutcome
     claims: NotRequired[list[Claim]]
     # Keyed by member number (1-7). A member missing from round 1 was dropped;
     # one missing from round 2 keeps its round-1 ballot (`council.final_ballots`).

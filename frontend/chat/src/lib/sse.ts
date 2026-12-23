@@ -1,6 +1,7 @@
 export type ServerEvent =
   | { type: "progress"; node: string; label: string }
   | { type: "token"; content: string }
+  | { type: "reset" }
   | { type: "result"; output: string; truncated: boolean }
   | { type: "error"; status?: number; message?: string };
 

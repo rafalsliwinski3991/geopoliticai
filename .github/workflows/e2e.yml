@@ -32,7 +32,6 @@ jobs:
       # reach the runner log instead of a command substitution.
       - name: Write a throwaway .env
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           BRAVE_SEARCH_KEY: ${{ secrets.BRAVE_SEARCH_KEY }}
         run: |
@@ -47,7 +46,6 @@ jobs:
             echo "POSTGRES_PASSWORD=$postgres_password"
             echo "DJANGO_SECRET_KEY=$django_secret_key"
             echo "JWT_SIGNING_KEY=$jwt_signing_key"
-            echo "OPENAI_API_KEY=$OPENAI_API_KEY"
             echo "OPENROUTER_API_KEY=$OPENROUTER_API_KEY"
             echo "BRAVE_SEARCH_KEY=$BRAVE_SEARCH_KEY"
             echo "E2E_EMAIL=e2e@example.com"

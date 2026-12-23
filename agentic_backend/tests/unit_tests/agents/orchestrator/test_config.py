@@ -1,36 +1,28 @@
 """Tests for the orchestrator's own config."""
 
-import pytest
-
-from agents.orchestrator.config import FOOTER_LLM_SETTINGS, SUPERVISOR_LLM_SETTINGS
-from shared.config import LLMSettings
+from agents.orchestrator.config import SUPERVISOR_LLM_SETTINGS
 
 
-@pytest.mark.parametrize(
-    ("settings", "effort"),
-    [(SUPERVISOR_LLM_SETTINGS, "none"), (FOOTER_LLM_SETTINGS, "none")],
-    ids=["supervisor", "footer"],
-)
-def test_orchestrator_calls_use_the_replacement_model_and_supported_reasoning(
-    settings: LLMSettings, effort: str
-) -> None:
-    """The retired model and the old footer effort both cause provider errors."""
-    # Arrange: the parametrized settings for the supervisor or footer.
-
+def test_the_supervisor_writes_with_the_openrouter_luna_slug() -> None:
+    """A slug without its vendor prefix is unknown to OpenRouter."""
     # Act
-    options = (settings.model, settings.reasoning_effort, settings.temperature)
+    options = (
+        SUPERVISOR_LLM_SETTINGS.model,
+        SUPERVISOR_LLM_SETTINGS.reasoning_effort,
+        SUPERVISOR_LLM_SETTINGS.temperature,
+    )
 
     # Assert
-    assert options == ("gpt-5.4-mini", effort, None)
+    assert options == ("openai/gpt-6-luna", "low", None)
 
 
-def test_footer_settings_leave_room_for_reasoning_and_the_reply() -> None:
-    """At 250 tokens the reasoning used them all and the reply came back empty."""
+def test_the_supervisor_has_room_to_write_out_a_whole_forecast() -> None:
+    """It copies the forecast's claims and votes into its own answer."""
     # Arrange
-    minimum = 1_000
+    minimum = 16_000
 
     # Act
-    ceiling = FOOTER_LLM_SETTINGS.max_output_tokens
+    ceiling = SUPERVISOR_LLM_SETTINGS.max_output_tokens
 
     # Assert
     assert ceiling >= minimum

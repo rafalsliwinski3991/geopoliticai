@@ -158,6 +158,15 @@ export function useConversation() {
           return [...previous, { role: "assistant", text: event.content, streaming: true }];
         });
         break;
+      case "reset":
+        // The text streamed so far preceded a tool call, so it is not the answer.
+        setMessages((previous) => {
+          const last = previous[previous.length - 1];
+          return last && last.role === "assistant" && last.streaming
+            ? previous.slice(0, -1)
+            : previous;
+        });
+        break;
       case "result":
         setMessages((previous) => {
           const last = previous[previous.length - 1];

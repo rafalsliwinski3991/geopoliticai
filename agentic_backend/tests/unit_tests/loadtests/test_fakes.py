@@ -1,19 +1,20 @@
 import asyncio
-import importlib
 import json
 import os
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
+from typing import Any
 
 import httpx
 import pytest
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage
+from langchain_core.outputs import ChatGenerationChunk
 from starlette.types import Message
 
+from agents.orchestrator.tools import ALL_TOOLS
 from agents.web_researcher.sources import NEWS_SOURCES
 from api.app import app
 from loadtests.fakes import (
-    ANSWER_TEXT,
     CHAT_ANSWER,
     FakeChatModel,
     InMemoryWebDb,
@@ -40,22 +41,22 @@ ROUNDS = 2
 
 
 def test_the_supervisor_fake_routes_a_research_query_to_the_expert() -> None:
-    """The research turn must reach `run_expert`, or the load never touches
+    """The research turn must reach the researcher, or the load never touches
     search, page extraction, or the quota charge."""
     # Arrange
-    supervisor = FakeChatModel().bind_tools([])
+    supervisor = FakeChatModel().bind_tools(ALL_TOOLS)
 
     # Act
     reply = supervisor.invoke([HumanMessage(RESEARCH_QUERY)])
 
     # Assert
-    assert [call["name"] for call in reply.tool_calls] == ["run_expert"]
+    assert [call["name"] for call in reply.tool_calls] == ["web_researcher"]
 
 
 def test_the_supervisor_fake_answers_small_talk_itself() -> None:
     """A query without the research keyword is a free chat turn."""
     # Arrange
-    supervisor = FakeChatModel().bind_tools([])
+    supervisor = FakeChatModel().bind_tools(ALL_TOOLS)
 
     # Act
     reply = supervisor.invoke([HumanMessage("Hello there")])
@@ -70,7 +71,7 @@ async def test_a_streamed_routing_call_keeps_its_tool_call() -> None:
     `ainvoke`; a fake that streamed only text would lose the call, and every
     research turn would fail as an empty chat answer."""
     # Arrange
-    supervisor = FakeChatModel().bind_tools([])
+    supervisor = FakeChatModel().bind_tools(ALL_TOOLS)
     chunks = [
         chunk async for chunk in supervisor.astream([HumanMessage(RESEARCH_QUERY)])
     ]
@@ -79,7 +80,7 @@ async def test_a_streamed_routing_call_keeps_its_tool_call() -> None:
     merged = sum(chunks[1:], chunks[0])
 
     # Assert
-    assert [call["name"] for call in merged.tool_calls] == ["run_expert"]
+    assert [call["name"] for call in merged.tool_calls] == ["web_researcher"]
 
 
 @pytest.mark.anyio
@@ -256,18 +257,29 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
 ) -> None:
     """The first answer chunk must reach the browser while the model is still writing."""
     # Arrange
-    answer_module = importlib.import_module("agents.expert.nodes.answer")
     release = asyncio.Event()
     waiting = asyncio.Event()
     frames: list[dict[str, object]] = []
     first = "The figure is "
     last = "21 [source](https://www.bbc.com/loadtest/0)."
 
-    async def stream(system: str, prompt: str, **kwargs: object) -> AsyncIterator[str]:
-        yield first
+    scripted = FakeChatModel._astream
+
+    async def gated(
+        model: FakeChatModel, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> AsyncIterator[ChatGenerationChunk]:
+        """Hold the supervisor's final answer between its two chunks."""
+        if (
+            "web_researcher" not in model.tool_names
+            or model._reply(messages).tool_calls
+        ):
+            async for chunk in scripted(model, messages, *args, **kwargs):
+                yield chunk
+            return
+        yield ChatGenerationChunk(message=AIMessageChunk(content=first))
         waiting.set()
         await release.wait()
-        yield last
+        yield ChatGenerationChunk(message=AIMessageChunk(content=last))
 
     async def send(message: Message) -> None:
         if message["type"] == "http.response.start":
@@ -303,7 +315,7 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
             (b"content-type", b"application/json"),
         ],
     }
-    monkeypatch.setattr(answer_module, "astream_text", stream)
+    monkeypatch.setattr(FakeChatModel, "_astream", gated)
 
     # Act
     with fake_backend(LatencyProfile()) as db:
@@ -315,5 +327,5 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
     assert sum(db.used.values()) == 1
     tokens = [str(frame["content"]) for frame in frames if frame["type"] == "token"]
     assert release.is_set()
-    assert tokens == [first, last, f"\n\n---\n{ANSWER_TEXT}"]
+    assert tokens == [first, last]
     assert frames[-1]["output"] == "".join(tokens)

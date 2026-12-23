@@ -1,43 +1,47 @@
-"""Specialist tool: allow-listed expert research."""
+"""Tool: the expert's cited answer from the stored news pages."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
-from langgraph.prebuilt import ToolRuntime
 from langgraph.types import Command
 
-from agents.expert import ask_expert
-from agents.orchestrator.consts.progress import SEARCH_PROGRESS
-from agents.orchestrator.state import OrchestratorState
+from agents.expert.agent import write_expert_answer
+from agents.orchestrator.consts.progress import EXPERT_PROGRESS
+from agents.orchestrator.tools.reply import (
+    Runtime,
+    build_reply,
+    charge,
+    record_call,
+    refuse_specialist,
+)
+from agents.orchestrator.turn import ANSWERED, RESEARCHED, find_noted
+from shared.errors import LLMInvocationError
+
+NAME = "expert"
 
 
 @tool
-async def run_expert(
-    query: str,
-    runtime: ToolRuntime[Any, OrchestratorState],
-    search_query: str | None = None,
-) -> Command[Any]:
-    """Search allow-listed sources and synthesize a verified geopolitical answer.
+async def expert(question: str, runtime: Runtime) -> Command[Any]:
+    """Write a cited answer from the stored news pages.
 
-    Pass `query` in the user's language (English or Polish) and `search_query`
-    always in English for web search across the allow-listed outlets.
+    Call `web_researcher` with `sources="news"` first, unless the stored pages
+    already cover the question.
+
+    Args:
+        question: The user's question as a standalone question, in the user's language.
     """
-    runtime.stream_writer(SEARCH_PROGRESS)
-    result = await ask_expert(query, search_query=search_query)
-    answer: str = result["answer"]
-    source_count = len(result.get("sources", []))
-
-    return Command(
-        update={
-            "messages": [
-                ToolMessage(
-                    content=f"Synthesized verified research on '{query}' from {source_count} sources.",
-                    tool_call_id=runtime.tool_call_id or "",
-                    artifact={"text": answer},
-                )
-            ],
-        }
-    )
+    if not question.strip():
+        raise LLMInvocationError("Model returned a tool call with no query.")
+    pages = runtime.state.get("news_pages", [])
+    if refusal := refuse_specialist(runtime, NAME, "news", pages):
+        return refusal
+    # A turn that searched has already paid; one reusing stored pages pays here.
+    reused = "news" not in find_noted(runtime.state["messages"], RESEARCHED)
+    if reused:
+        await charge(runtime, "geopolitical")
+    runtime.stream_writer(EXPERT_PROGRESS)
+    answer = await write_expert_answer(question, pages)
+    record_call(NAME, "answered", pages=len(pages), reused_pages=reused)
+    return build_reply(runtime, NAME, answer, artifact={ANSWERED: NAME})

@@ -15,6 +15,7 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from agents.orchestrator import (
+    OrchestratorContext,
     build_initial_orchestrator_state,
     build_runtime_config,
 )
@@ -28,13 +29,13 @@ from db.web.sql import (
     find_owned_thread_created_at,
     title_from,
 )
-from shared.config import FOOTER_PREFIX, MAX_ANSWER_CHARS, bind_log_context
+from shared.config import MAX_ANSWER_CHARS, bind_log_context
 from shared.errors import PipelineError, QuotaExceededError
 from shared.frames import (
     NODE_EVENT,
     ErrorFrame,
-    NoticeEvent,
     ProgressFrame,
+    ResetFrame,
     ResultFrame,
     TokenFrame,
     encode_frame,
@@ -56,29 +57,17 @@ MAX_QUERY_LENGTH = 2_000
 THINKING_PROGRESS = ProgressFrame(node="supervisor", label="Thinking...")
 ANSWER_PROGRESS = ProgressFrame(node="answer", label="Writing the answer...")
 
-# `supervisor` answers a chat turn: it returns the answer whole as one
-# `AIMessage`. Its other `AIMessage`, the footer after a tool, already reached
-# the browser as a notice and is skipped by its `FOOTER_PREFIX`.
-#
-# `"tools"` must NEVER be added to this set, and neither may any node of a
-# specialist: the forecaster delivers its text as a `notice` from inside its
-# tool, so adding its node would print it twice. No forecaster node may be
-# named `supervisor` for the same reason.
-ANSWER_NODES = frozenset({"supervisor"})
-
-# `other` — a chat answer from the supervisor — is absent on purpose (Q5b):
-# chat turns stay free.
-RESEARCH_DESTINATIONS = frozenset({"geopolitical", "forecast"})
+# The supervisor writes every answer, in the `model` node of its agent. The
+# specialists' own models are tagged `TAG_NOSTREAM` and run below the root.
+ANSWER_NODES = frozenset({"model"})
 
 
 @dataclass(frozen=True)
-class _Counted:
-    """The supervisor routed the turn to a research branch."""
-
-    destination: str | None
+class _Discarded:
+    """The text streamed so far preceded a tool call, so it is not the answer."""
 
 
-StreamEvent = ProgressFrame | NoticeEvent | TokenFrame | _Counted
+StreamEvent = ProgressFrame | TokenFrame | _Discarded
 
 
 class RunPipelineRequest(BaseModel):
@@ -108,30 +97,29 @@ async def _astream_answer(
     graph: Any,
     graph_input: Any,
     thread_id: str,
+    context: OrchestratorContext | None = None,
 ) -> AsyncGenerator[StreamEvent, None]:
     """Run the orchestrator graph, yielding typed stream events.
 
-    Three stream modes, three jobs — and they are filtered differently on
-    purpose:
+    Two stream modes, filtered differently on purpose:
 
-    * `custom` carries whatever a node chose to tell the browser. **The
-      namespace filter must NOT be applied here**: an event emitted inside a
-      subgraph arrives under the child's namespace.
-    * `updates` carries the supervisor's routing decision, from the root only.
-    * `messages` carries the supervisor's chat answer; expert tokens come
-      through `custom`.
+    * `custom` carries progress. **The namespace filter must NOT be applied
+      here**: an event emitted inside a subgraph arrives under the child's
+      namespace.
+    * `messages` carries the supervisor's text, from the root only.
 
     The `custom` branch must be dispatched **before** the `messages` unpacking
     below: a custom event is a frame model or a dict that `NODE_EVENT` accepts,
     and `message, metadata = data` would raise on the first one.
     """
     config = build_runtime_config(thread_id=thread_id)
-    streamed_nodes: set[str] = set()
-    counted = False
+    streamed: set[str | None] = set()
+    calling_tools: set[str | None] = set()
     async for namespace, mode, data in graph.astream(
         graph_input,
         config=config,
-        stream_mode=["custom", "updates", "messages"],
+        context=context,
+        stream_mode=["custom", "messages"],
         subgraphs=True,
     ):
         if mode == "custom":
@@ -142,43 +130,30 @@ async def _astream_answer(
                 # know, or a malformed fake. Dropped here, so `_generate` never
                 # sees it.
                 continue
-            # A branch that delivers the turn's answer whole instead of
-            # streaming it: the deep forecaster's finished answer and the
-            # supervisor's footer. It goes out as a token, not as a frame of its own, because
-            # it *is* the answer: it has to reach `parts`, the `MAX_ANSWER_CHARS`
-            # accounting and `result.output` like any other.
-            if isinstance(event, NoticeEvent) and not event.text:
-                continue
             yield event
             continue
-        if mode == "updates":
-            if namespace or not isinstance(data, dict):
-                continue
-            decision = data.get("supervisor")
-            if not counted and isinstance(decision, dict):
-                destination = decision.get("destination")
-                if destination in RESEARCH_DESTINATIONS:
-                    counted = True
-                    yield _Counted(destination=destination)
-            continue
         message, metadata = data
-        node = metadata.get("langgraph_node")
-        if node not in ANSWER_NODES:
-            continue
-        if not isinstance(message, AIMessage):
-            continue
-        # A node that streams chunks also returns the completed message, which
-        # would repeat the answer. The supervisor's completed footer already
-        # arrived as a notice event; its completed chat answer is the only
-        # copy, so it is forwarded as tokens.
-        if message.__class__ is AIMessage and (
-            node in streamed_nodes
-            or (node == "supervisor" and message.text.startswith(FOOTER_PREFIX))
+        if (
+            namespace
+            or metadata.get("langgraph_node") not in ANSWER_NODES
+            or not isinstance(message, AIMessage)
         ):
             continue
-        text = message.text
-        if text:
-            streamed_nodes.add(node)
+        if message.tool_calls or getattr(message, "tool_call_chunks", None):
+            # A model may write before it calls a tool. That text was already
+            # sent, so it is taken back.
+            if message.id not in calling_tools:
+                calling_tools.add(message.id)
+                if message.id in streamed:
+                    yield _Discarded()
+            continue
+        if message.id in calling_tools:
+            continue
+        # A completed message after its own chunks would repeat the answer.
+        if message.__class__ is AIMessage and message.id in streamed:
+            continue
+        if text := message.text:
+            streamed.add(message.id)
             yield TokenFrame(content=text)
 
 
@@ -198,8 +173,8 @@ async def run_pipeline_stream_endpoint(
     # No pre-routing quota check here: before the supervisor runs, the endpoint
     # cannot tell a chargeable research turn from a free chat turn, and a door
     # check that guesses would 429 turns that cost nothing.
-    # `increment_quota` in the counted branch below is the sole authority,
-    # refusing a research turn as a mid-stream 429 error frame.
+    # `charge`, called by a tool before it spends anything, is the sole
+    # authority, refusing a research turn as a mid-stream 429 error frame.
     thread_id, user_id = payload.thread_id, identity.user_id
     cutoff = getattr(request.app.state, "thread_write_cutoff", None)
     if not await claim_thread(
@@ -224,14 +199,21 @@ async def run_pipeline_stream_endpoint(
         parts: list[str] = []
         consumed = 0
         clipped = False
-        # What this turn took from the user's own counter, and from which quota
-        # day; None until `charge_turn` succeeds. Every error frame below refunds
-        # it (brainstorm 2026Oct16 Q1); a disconnect does not.
-        charge: Charge | None = None
+        # What this turn took from the user's own counter, one entry per paid
+        # step. Every error frame below refunds them (brainstorm 2026Oct16
+        # Q1); a disconnect does not.
+        charges: list[Charge] = []
+
+        async def charge(destination: str) -> None:
+            charges.append(
+                await charge_turn(pool, user_id=user_id, destination=destination)
+            )
 
         async def refund() -> None:
-            if charge is not None:
-                await refund_turn(pool, user_id=identity.user_id, charge=charge)
+            # The larger first: the daily refund cap is one forecast, which a
+            # single unit refunded before it would push past.
+            for taken in sorted(charges, key=lambda c: c.cost, reverse=True):
+                await refund_turn(pool, user_id=user_id, charge=taken)
 
         try:
             yield encode_frame(THINKING_PROGRESS)
@@ -239,20 +221,19 @@ async def run_pipeline_stream_endpoint(
                 graph,
                 build_initial_orchestrator_state(payload.query),
                 payload.thread_id,
+                OrchestratorContext(charge=charge),
             ):
                 match event:
                     case ProgressFrame():
                         # Forwarded as the node wrote it: a literal from an
                         # agent's `consts/progress.py` (§1).
                         yield encode_frame(event)
-                    case _Counted(destination=destination):
-                        charge = await charge_turn(
-                            pool, user_id=identity.user_id, destination=destination
-                        )
-                    case TokenFrame(content=text) | NoticeEvent(text=text):
-                        # A `notice` arrives whole, so nothing is left to
-                        # announce as being written.
-                        if isinstance(event, TokenFrame) and not parts:
+                    case _Discarded():
+                        parts.clear()
+                        consumed, clipped = 0, False
+                        yield encode_frame(ResetFrame())
+                    case TokenFrame(content=text):
+                        if not parts:
                             yield encode_frame(ANSWER_PROGRESS)
                         remaining = MAX_ANSWER_CHARS - consumed
                         if remaining <= 0:
@@ -277,8 +258,9 @@ async def run_pipeline_stream_endpoint(
                 return
             yield encode_frame(ResultFrame(output=output, truncated=clipped))
         except QuotaExceededError as exc:
-            # A refused turn: nothing was charged to the user, nothing to refund,
-            # and no warning log (it is not a failure of the pipeline).
+            # A refused step: no warning log (it is not a failure of the
+            # pipeline). An earlier step of the same turn may have been paid.
+            await refund()
             yield encode_frame(ErrorFrame(status=exc.status, message=str(exc)))
         except PipelineError as exc:
             logger.warning("Streaming pipeline failed: %s", exc)

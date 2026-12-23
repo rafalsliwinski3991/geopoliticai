@@ -1,15 +1,21 @@
-"""Unit tests for `evals.orchestrator_fixed`."""
+"""Unit tests for `evals.orchestrator_fixed`: the real graph with a scripted model."""
 
 from __future__ import annotations
 
-import importlib
 from typing import Any
-from unittest.mock import patch
 
 import pytest
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.messages import AIMessage
 
 from evals.orchestrator_fixed import run_orchestrator_fixed
+from unit_tests.agents.orchestrator.specialists import (
+    agent_module,
+    ask_expert,
+    ask_forecaster,
+    research_forecasters,
+    research_news,
+)
+from unit_tests.agents.scripted import ScriptedModel
 
 CONVERSATION = [
     {"role": "user", "content": "What did NATO agree?"},
@@ -18,57 +24,36 @@ CONVERSATION = [
 ]
 
 
-class RecordingSupervisor:
-    """Stands in for the `supervisor` node: records what it saw, returns one result."""
-
-    def __init__(self, result: dict[str, Any]) -> None:
-        self.result = result
-        self.seen: list[list[AnyMessage]] = []
-
-    async def __call__(self, state: dict[str, Any], writer: Any) -> dict[str, Any]:
-        self.seen.append(list(state["messages"]))
-        return self.result
+async def route(monkeypatch: pytest.MonkeyPatch, replies: list[Any]) -> Any:
+    model = ScriptedModel(responses=replies)
+    monkeypatch.setattr(agent_module, "build_model", lambda: model)
+    output = await run_orchestrator_fixed({"messages": CONVERSATION})
+    return output, model
 
 
 @pytest.mark.anyio
-async def test_the_orchestrator_eval_extracts_destination_and_standalone_query_from_the_orchestrator_tool_call() -> (
-    None
-):
-    """When the orchestrator emits a specialist tool call, destination and query must be extracted for evaluation."""
+async def test_an_expert_turn_reports_both_questions_the_supervisor_wrote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The judges grade the standalone rewrite and the English search question
+    separately, and the supervisor writes each into a different call."""
     # Arrange
-    ai_msg = AIMessage(
-        content="",
-        tool_calls=[
-            {
-                "name": "run_expert",
-                "args": {"query": "Who objected to 5%?"},
-                "id": "call_123",
-                "type": "tool_call",
-            }
-        ],
-    )
-    supervisor = RecordingSupervisor(
-        {"destination": "geopolitical", "messages": [ai_msg]}
-    )
-    supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
+    replies = [
+        research_news("Who objected to the 5% target?"),
+        ask_expert("Who objected to 5%?"),
+        AIMessage("Spain."),
+    ]
 
     # Act
-    with patch.object(supervisor_module, "supervisor", supervisor):
-        output = await run_orchestrator_fixed({"messages": CONVERSATION})
+    output, model = await route(monkeypatch, replies)
 
     # Assert
     assert output == {
         "destination": "geopolitical",
         "standalone_query": "Who objected to 5%?",
-        "search_query": "",
+        "search_query": "Who objected to the 5% target?",
     }
-    assert len(supervisor.seen) == 1
-    assert [type(message) for message in supervisor.seen[0]] == [
-        HumanMessage,
-        AIMessage,
-        HumanMessage,
-    ]
-    assert [message.content for message in supervisor.seen[0]] == [
+    assert [m.text for m in model.prompts[0][1:]] == [
         "What did NATO agree?",
         "A 5% target.",
         "And who objected?",
@@ -76,105 +61,38 @@ async def test_the_orchestrator_eval_extracts_destination_and_standalone_query_f
 
 
 @pytest.mark.anyio
-async def test_the_orchestrator_eval_extracts_search_query_from_run_expert() -> None:
-    """A Polish question reaches `run_expert` with an English search query, which the eval grades."""
+async def test_a_forecast_turn_reports_the_forecasters_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A forecast is a destination of its own, judged on the forecaster's question."""
     # Arrange
-    ai_msg = AIMessage(
-        content="",
-        tool_calls=[
-            {
-                "name": "run_expert",
-                "args": {
-                    "query": "A Polska?",
-                    "search_query": "What did Poland decide?",
-                },
-                "id": "call_789",
-                "type": "tool_call",
-            }
-        ],
-    )
-    supervisor = RecordingSupervisor(
-        {"destination": "geopolitical", "messages": [ai_msg]}
-    )
-    supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
+    replies = [
+        research_forecasters("Will the target be met?"),
+        ask_forecaster("Will it be met?"),
+        AIMessage("Unlikely."),
+    ]
 
     # Act
-    with patch.object(supervisor_module, "supervisor", supervisor):
-        output = await run_orchestrator_fixed({"messages": CONVERSATION})
-
-    # Assert
-    assert output["search_query"] == "What did Poland decide?"
-
-
-@pytest.mark.anyio
-async def test_the_orchestrator_eval_handles_direct_chat_turn_without_tool_calls() -> (
-    None
-):
-    """When the orchestrator answers directly without calling a tool, destination defaults to other and query is empty."""
-    # Arrange
-    ai_msg = AIMessage(content="Hello! How can I help you today?")
-    supervisor = RecordingSupervisor({"destination": "other", "messages": [ai_msg]})
-    supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
-
-    # Act
-    with patch.object(supervisor_module, "supervisor", supervisor):
-        output = await run_orchestrator_fixed({"messages": CONVERSATION})
-
-    # Assert
-    assert output == {
-        "destination": "other",
-        "standalone_query": "",
-        "search_query": "",
-    }
-    assert len(supervisor.seen) == 1
-
-
-@pytest.mark.anyio
-async def test_the_orchestrator_eval_reads_the_forecasters_question_as_the_query() -> (
-    None
-):
-    """The forecaster takes its query as `question`, not `query`."""
-    # Arrange
-    question = "What was agreed at the summit?"
-    ai_msg = AIMessage(
-        content="",
-        tool_calls=[
-            {
-                "name": "run_deep_forecaster",
-                "args": {"question": question},
-                "id": "call_456",
-                "type": "tool_call",
-            }
-        ],
-    )
-    supervisor = RecordingSupervisor({"destination": "forecast", "messages": [ai_msg]})
-    supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
-
-    # Act
-    with patch.object(supervisor_module, "supervisor", supervisor):
-        output = await run_orchestrator_fixed({"messages": CONVERSATION})
+    output, _ = await route(monkeypatch, replies)
 
     # Assert
     assert output == {
         "destination": "forecast",
-        "standalone_query": question,
-        "search_query": "",
+        "standalone_query": "Will it be met?",
+        "search_query": "Will the target be met?",
     }
-    assert len(supervisor.seen) == 1
 
 
 @pytest.mark.anyio
-async def test_the_orchestrator_eval_reports_other_when_the_orchestrator_names_no_destination() -> (
-    None
-):
-    """A chat answer returns no tool call and, from a bare fake, no destination."""
+async def test_a_turn_answered_without_a_tool_is_reported_as_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Chat turns have no rewrite to judge."""
     # Arrange
-    supervisor = RecordingSupervisor({"messages": [AIMessage("Hello!")]})
-    supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
+    replies = [AIMessage("Hello! How can I help you today?")]
 
     # Act
-    with patch.object(supervisor_module, "supervisor", supervisor):
-        output = await run_orchestrator_fixed({"messages": CONVERSATION})
+    output, _ = await route(monkeypatch, replies)
 
     # Assert
     assert output == {

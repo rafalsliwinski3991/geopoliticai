@@ -2,14 +2,13 @@ import pytest
 from pydantic import ValidationError
 
 from agents.deep_forecaster.consts import progress as deep_forecaster_progress
-from agents.orchestrator.consts.progress import SEARCH_PROGRESS
+from agents.orchestrator.consts.progress import EXPERT_PROGRESS
 from agents.web_researcher.consts import progress as researcher_progress
 from api import stream
 from shared.frames import (
     NODE_EVENT,
     ErrorFrame,
     Frame,
-    NoticeEvent,
     ProgressFrame,
     ResultFrame,
     TokenFrame,
@@ -68,20 +67,10 @@ def test_each_frame_encodes_to_the_old_bytes(frame: Frame, expected: str) -> Non
             ProgressFrame(node="classify", label="Thinking..."),
             id="progress frame",
         ),
-        pytest.param(
-            {"type": "notice", "text": "The answer."},
-            NoticeEvent(text="The answer."),
-            id="notice dict",
-        ),
-        pytest.param(
-            TokenFrame(content="First slice."),
-            TokenFrame(content="First slice."),
-            id="specialist token",
-        ),
     ],
 )
 def test_a_node_event_reads_a_frame_or_a_dict(
-    event: object, expected: ProgressFrame | NoticeEvent | TokenFrame
+    event: object, expected: ProgressFrame
 ) -> None:
     """A node writes a frame object and a test fake writes the plain dict; both read as one frame."""
     # Arrange
@@ -120,19 +109,10 @@ def test_an_unknown_node_event_is_refused() -> None:
             id="api answer",
         ),
         pytest.param(
-            SEARCH_PROGRESS,
-            'data: {"type": "progress", "node": "search_and_fetch", '
-            '"label": "Searching and reading sources..."}\n\n',
-            id="orchestrator search",
-        ),
-        pytest.param(
-            ProgressFrame(
-                node=deep_forecaster_progress.PROGRESS_NODE,
-                label=deep_forecaster_progress.RESEARCH_LABEL,
-            ),
-            'data: {"type": "progress", "node": "deep_forecaster", '
-            '"label": "Planning the research..."}\n\n',
-            id="deep forecaster research",
+            EXPERT_PROGRESS,
+            'data: {"type": "progress", "node": "expert", '
+            '"label": "Analysing the sources..."}\n\n',
+            id="orchestrator expert",
         ),
         pytest.param(
             ProgressFrame(

@@ -26,10 +26,9 @@ FOOTER_PREFIX = "\n\n---\n"
 THREAD_WRITE_CUTOFF = "THREAD_WRITE_CUTOFF"
 
 REQUIRED_ENV_VARS = (
-    "OPENAI_API_KEY",
     "BRAVE_SEARCH_KEY",
     "JWT_SIGNING_KEY",
-    # All seven forecast council seats use OpenRouter.
+    # Every model call goes through OpenRouter.
     "OPENROUTER_API_KEY",
 )
 # Checked at startup, never at import: `langgraph dev` and the unit suite run
@@ -76,7 +75,7 @@ _REPO_ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
 
 @dataclass(frozen=True)
 class LLMSettings:
-    """Hardcoded model/timeout/token knobs for one OpenAI call site.
+    """Hardcoded model/timeout/token knobs for one model call site.
 
     A shared default lives here as `DEFAULT_LLM_SETTINGS`. An agent that
     wants different values for a specific node (a different model, a longer
@@ -84,7 +83,7 @@ class LLMSettings:
     passes it through instead.
     """
 
-    model: str = "gpt-4o-mini"
+    model: str = "openai/gpt-6-luna"
     temperature: float | None = 0.0
     timeout_seconds: float = 60.0
     max_output_tokens: int = 16_384
