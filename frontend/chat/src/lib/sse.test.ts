@@ -98,7 +98,11 @@ describe("the SSE reader", () => {
     expect(events).toEqual([{ type: "token", content: "ok" }]);
   });
 
-  it("aborts the fetch after fifteen minutes, not before", async () => {
+  it("aborts the fetch after twenty minutes, not before", async () => {
+    // A forecast researches before its 14 minute run, so a turn that asks for
+    // one outlasts the old 15 minute limit and must not be cut.
+    // Arrange
+    const STREAM_LIMIT_MS = 20 * 60 * 1000;
     vi.useFakeTimers();
     vi.stubGlobal(
       "fetch",
@@ -111,6 +115,8 @@ describe("the SSE reader", () => {
           }),
       ),
     );
+
+    // Act
     const pending = streamTurn({ query: "x", thread_id: "t" }, "tok").next();
     let settled = false;
     pending.then(
@@ -124,8 +130,9 @@ describe("the SSE reader", () => {
     // Attach the handler before the abort fires: a rejection that lands
     // before its consumer exists is reported as unhandled and fails the run.
     const assertion = expect(pending).rejects.toBeDefined();
-    // A 14-minute forecast must not be cut: one millisecond short, still waiting.
-    await vi.advanceTimersByTimeAsync(15 * 60 * 1000 - 1);
+    await vi.advanceTimersByTimeAsync(STREAM_LIMIT_MS - 1);
+
+    // Assert
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     await assertion;
