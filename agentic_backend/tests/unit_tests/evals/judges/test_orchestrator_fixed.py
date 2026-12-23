@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import pytest
+
+from evals.helpers.graph import EXPERT_ANSWER, FORECAST_ANSWER
 from evals.judges.orchestrator_fixed import (
     QUERY_PROMPT,
     SEARCH_QUERY_PROMPT,
     _query_view,
     _routing_view,
     _search_query_view,
+    judges,
 )
 
 CONVERSATION = {
@@ -115,3 +119,100 @@ def test_every_search_query_prompt_field_is_supplied() -> None:
 
     # Act + Assert: str.format raises KeyError on a field the view leaves out.
     SEARCH_QUERY_PROMPT.format(**variables)
+
+
+def judge(name: str, destination: str, answer: str) -> bool | None:
+    """Run one code judge on a final answer; None when it does not apply."""
+    (found,) = [item for item in judges() if item.name == name]
+    expected = {"destination": destination}
+    view = found.view(CONVERSATION, {"answer": answer}, expected)
+    if view is None:
+        return None
+    assert found.check is not None
+    return found.check(view)
+
+
+@pytest.mark.parametrize(
+    ("destination", "specialist_answer"),
+    [("geopolitical", EXPERT_ANSWER), ("forecast", FORECAST_ANSWER)],
+    ids=["expert", "forecaster"],
+)
+def test_an_answer_relayed_unchanged_keeps_its_links(
+    destination: str, specialist_answer: str
+) -> None:
+    """The supervisor rewrites the specialist's answer, so copying it must pass."""
+    # Act
+    kept = judge("keeps_links", destination, specialist_answer)
+
+    # Assert
+    assert kept is True
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        EXPERT_ANSWER.replace(
+            "https://recorded.example/dispute", "https://other.example/"
+        ),
+        EXPERT_ANSWER.split(" A second outlet")[0],
+        "",
+    ],
+    ids=["changed", "dropped", "no answer"],
+)
+def test_a_lost_or_invented_link_fails(answer: str) -> None:
+    """A link the reader cannot follow to its page is the worst rewrite error."""
+    # Act
+    kept = judge("keeps_links", "geopolitical", answer)
+
+    # Assert
+    assert kept is False
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        FORECAST_ANSWER.replace(
+            "5 of 7 voted for, 1 against", "6 of 7 voted for, 0 against"
+        ),
+        FORECAST_ANSWER.replace("- Member 4: ", "- Another member: "),
+        "The council accepted the first claim.",
+    ],
+    ids=["count changed", "member renamed", "summarised"],
+)
+def test_a_changed_or_summarised_vote_fails(answer: str) -> None:
+    """Code counted the votes; a model retelling them may not."""
+    # Act
+    kept = judge("keeps_vote_counts", "forecast", answer)
+
+    # Assert
+    assert kept is False
+
+
+def test_an_introduction_above_the_copied_votes_passes() -> None:
+    """The supervisor may frame the answer as long as the votes are intact."""
+    # Act
+    kept = judge(
+        "keeps_vote_counts", "forecast", f"Here is the forecast.\n\n{FORECAST_ANSWER}"
+    )
+
+    # Assert
+    assert kept is True
+
+
+@pytest.mark.parametrize(
+    ("name", "destination"),
+    [
+        ("keeps_links", "other"),
+        ("keeps_vote_counts", "other"),
+        ("keeps_vote_counts", "geopolitical"),
+    ],
+)
+def test_the_relay_checks_skip_turns_with_nothing_to_relay(
+    name: str, destination: str
+) -> None:
+    """A chat turn has no specialist answer to compare with."""
+    # Act
+    kept = judge(name, destination, "Hello.")
+
+    # Assert
+    assert kept is None

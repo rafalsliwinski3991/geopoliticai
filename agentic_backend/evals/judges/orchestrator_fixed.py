@@ -1,13 +1,16 @@
-"""orchestrator_fixed judges: where the classifier sends a turn, and its standalone rewrite."""
+"""orchestrator_fixed judges: where the supervisor sends a turn, its standalone rewrite,
+and whether the specialist's links and votes survive into the final answer."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from evals.helpers.judge import Judge
+from evals.helpers.graph import EXPERT_ANSWER, FORECAST_ANSWER
+from evals.helpers.judge import Judge, markdown_link_urls
 from evals.judges.shared import matches_expected
 
 EXPECTED_KEYS = frozenset({"destination", "standalone_query", "search_query"})
+SPECIALIST_ANSWERS = {"geopolitical": EXPERT_ANSWER, "forecast": FORECAST_ANSWER}
 QUERY_PROMPT = """
 You grade how an assistant rewrote the last user turn of a conversation into a
 standalone question.
@@ -109,6 +112,42 @@ def _search_query_view(
     }
 
 
+def _links_view(
+    input: dict[str, Any], output: dict[str, Any], expected: dict[str, Any]
+) -> dict[str, Any] | None:
+    # Decided by the expected route, so a turn that never reached its
+    # specialist fails here too.
+    specialist = SPECIALIST_ANSWERS.get(expected.get("destination", ""))
+    if specialist is None:
+        return None
+    return {
+        "specialist": specialist,
+        "actual": output.get("answer") or "",
+        "last_message": input["messages"][-1]["content"],
+    }
+
+
+def _votes_view(
+    input: dict[str, Any], output: dict[str, Any], expected: dict[str, Any]
+) -> dict[str, Any] | None:
+    if expected.get("destination") != "forecast":
+        return None
+    return _links_view(input, output, expected)
+
+
+def keeps_links(variables: dict[str, Any]) -> bool:
+    """Return whether the answer links exactly the specialist's pages."""
+    return set(markdown_link_urls(variables["actual"])) == set(
+        markdown_link_urls(variables["specialist"])
+    )
+
+
+def keeps_vote_counts(variables: dict[str, Any]) -> bool:
+    """Return whether every line of the council's votes reached the answer as written."""
+    kept = {line.strip() for line in variables["actual"].splitlines()}
+    return all(line.strip() in kept for line in variables["specialist"].splitlines())
+
+
 def judges() -> tuple[Judge, ...]:
     """Return the orchestrator_fixed eval's judges."""
     return (
@@ -120,4 +159,6 @@ def judges() -> tuple[Judge, ...]:
             _search_query_view,
             prompt=SEARCH_QUERY_PROMPT,
         ),
+        Judge("keeps_links", "binary", _links_view, check=keeps_links),
+        Judge("keeps_vote_counts", "binary", _votes_view, check=keeps_vote_counts),
     )

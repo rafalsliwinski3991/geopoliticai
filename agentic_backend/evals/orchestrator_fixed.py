@@ -1,4 +1,5 @@
-"""orchestrator_fixed eval: the supervisor routes and rewrites recorded conversations."""
+"""orchestrator_fixed eval: the supervisor routes and rewrites recorded conversations,
+then relays a recorded specialist answer."""
 
 from __future__ import annotations
 
@@ -16,7 +17,9 @@ async def run_orchestrator_fixed(input: dict[str, Any]) -> dict[str, Any]:
 
     asked: dict[str, str] = {}
     with record_specialists(asked):
-        await build_graph().ainvoke({"messages": load_messages(input["messages"])})
+        result = await build_graph().ainvoke(
+            {"messages": load_messages(input["messages"])}
+        )
     if "deep_forecaster" in asked:
         destination, specialist, sources = "forecast", "deep_forecaster", "forecasters"
     elif "expert" in asked:
@@ -28,6 +31,7 @@ async def run_orchestrator_fixed(input: dict[str, Any]) -> dict[str, Any]:
         "destination": destination,
         "standalone_query": asked.get(specialist, ""),
         "search_query": asked.get(sources, ""),
+        "answer": result["messages"][-1].text,
     }
 
 

@@ -22,6 +22,28 @@ MESSAGE_TYPES: dict[str, type[HumanMessage] | type[AIMessage]] = {
     "user": HumanMessage,
     "assistant": AIMessage,
 }
+# What the stand-in specialists answer. The supervisor rewrites these, and the
+# eval checks that their links and vote counts reach the final answer.
+EXPERT_ANSWER = (
+    "Defence spending rose this year "
+    "[Recorded outlet](https://recorded.example/spending). A second outlet disputes "
+    "the figure [Another outlet](https://recorded.example/dispute)."
+)
+_VOTES = (
+    ("ACCEPTED", "5 of 7 voted for, 1 against, 1 unsure.", "ffffauf"),
+    ("REJECTED", "2 of 7 voted for, 4 against, 1 unsure.", "faaauaf"),
+    ("UNRESOLVED", "3 of 7 voted for, 3 against, 1 unsure.", "fafaufa"),
+)
+_STANCES = {"f": "for", "a": "against", "u": "unsure"}
+FORECAST_ANSWER = "## How the council voted\n\nMembers voting: 7 of 7." + "".join(
+    f"\n\n### Claim {claim}: {verdict}\n{tally}\n\n"
+    + "\n".join(
+        f"- Member {member}: {_STANCES[vote]} — Recorded reason {claim}.{member}. "
+        f"([Source {claim}](https://recorded.example/source-{claim}))"
+        for member, vote in enumerate(votes, start=1)
+    )
+    for claim, (verdict, tally, votes) in enumerate(_VOTES, start=1)
+)
 
 
 def load_sources(raw: Sequence[dict[str, Any]]) -> list[Source]:
@@ -72,11 +94,11 @@ def record_specialists(asked: dict[str, str]) -> Iterator[None]:
 
     async def write_expert_answer(question: str, pages: list[Source]) -> str:
         asked["expert"] = question
-        return "The expert's answer."
+        return EXPERT_ANSWER
 
     async def forecast(question: str, pages: list[Source], research: Any) -> str:
         asked["deep_forecaster"] = question
-        return "The forecast."
+        return FORECAST_ANSWER
 
     stubs = (
         ("web_researcher", "research_web", research_web),

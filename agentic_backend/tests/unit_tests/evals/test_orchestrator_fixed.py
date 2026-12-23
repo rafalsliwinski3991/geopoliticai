@@ -52,6 +52,7 @@ async def test_an_expert_turn_reports_both_questions_the_supervisor_wrote(
         "destination": "geopolitical",
         "standalone_query": "Who objected to 5%?",
         "search_query": "Who objected to the 5% target?",
+        "answer": "Spain.",
     }
     assert [m.text for m in model.prompts[0][1:]] == [
         "What did NATO agree?",
@@ -80,6 +81,7 @@ async def test_a_forecast_turn_reports_the_forecasters_question(
         "destination": "forecast",
         "standalone_query": "Will it be met?",
         "search_query": "Will the target be met?",
+        "answer": "Unlikely.",
     }
 
 
@@ -99,4 +101,5 @@ async def test_a_turn_answered_without_a_tool_is_reported_as_other(
         "destination": "other",
         "standalone_query": "",
         "search_query": "",
+        "answer": "Hello! How can I help you today?",
     }
