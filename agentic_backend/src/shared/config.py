@@ -78,10 +78,7 @@ _REPO_ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
 class LLMSettings:
     """Hardcoded model/timeout/token knobs for one model call site.
 
-    A shared default lives here as `DEFAULT_LLM_SETTINGS`. An agent that
-    wants different values for a specific node (a different model, a longer
-    timeout) builds its own `LLMSettings(...)` in its own `config.py` and
-    passes it through instead.
+    Each agent builds its own in its `config.py`.
     """
 
     model: str = "openai/gpt-6-luna"
@@ -90,9 +87,6 @@ class LLMSettings:
     max_output_tokens: int = 16_384
     # None leaves reasoning effort at the provider's default.
     reasoning_effort: str | None = None
-
-
-DEFAULT_LLM_SETTINGS = LLMSettings()
 
 
 def get_trace_endpoint() -> str | None:

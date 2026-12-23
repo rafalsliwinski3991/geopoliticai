@@ -6,14 +6,13 @@ from collections.abc import Sequence
 from typing import Any, TypeVar
 
 from langchain_core.messages import BaseMessage, SystemMessage
-from langchain_core.runnables import RunnableConfig
 from langchain_core.utils.function_calling import convert_to_json_schema
 from langchain_openrouter import ChatOpenRouter
 from langgraph.constants import TAG_NOSTREAM
 from opentelemetry import trace
 from pydantic import BaseModel, ValidationError
 
-from shared.config import DEFAULT_LLM_SETTINGS, LOG_THREAD_ID, LLMSettings
+from shared.config import LOG_THREAD_ID, LLMSettings
 from shared.errors import LLMInvocationError
 
 # `ChatOpenRouter` counts `max_retries` in 150-second windows of retrying, not in
@@ -68,8 +67,7 @@ async def ainvoke_structured(
     messages: Sequence[BaseMessage],
     schema: type[SchemaT],
     *,
-    config: RunnableConfig | None = None,
-    settings: LLMSettings = DEFAULT_LLM_SETTINGS,
+    settings: LLMSettings,
 ) -> SchemaT:
     """Return one schema-validated object from a model call that is never streamed."""
     payload = [SystemMessage(system_prompt), *messages]
@@ -86,7 +84,7 @@ async def ainvoke_structured(
         .with_config(tags=[TAG_NOSTREAM])
     )
     try:
-        reply: Any = await chain.ainvoke(payload, config=config)
+        reply: Any = await chain.ainvoke(payload)
         # Before validating: LangChain's parser closes truncated JSON.
         require_finished(reply["raw"])
         return schema.model_validate(reply["parsed"])

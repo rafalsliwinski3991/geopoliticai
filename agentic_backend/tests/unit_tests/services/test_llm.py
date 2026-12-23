@@ -16,6 +16,8 @@ from shared.config import LLMSettings
 from shared.errors import LLMInvocationError
 from shared.tracing import start_span
 
+SETTINGS = LLMSettings(model="openai/gpt-6-luna")
+
 
 class _Result(BaseModel):
     value: str
@@ -83,7 +85,7 @@ async def test_ainvoke_structured_wraps_provider_failure(
 
     # Act + Assert
     with pytest.raises(LLMInvocationError, match="Structured model call failed\\."):
-        await llm.ainvoke_structured("system", [], _Result)
+        await llm.ainvoke_structured("system", [], _Result, settings=SETTINGS)
 
 
 @pytest.mark.anyio
@@ -98,9 +100,7 @@ async def test_ainvoke_structured_is_tagged_nostream(
             configured_tags.append(tags)
             return self
 
-        async def ainvoke(
-            self, _messages: Sequence[BaseMessage], config: Any = None
-        ) -> dict[str, Any]:
+        async def ainvoke(self, _messages: Sequence[BaseMessage]) -> dict[str, Any]:
             return {"raw": AIMessage(""), "parsed": {"value": "classified"}}
 
     class FakeClient:
@@ -117,7 +117,7 @@ async def test_ainvoke_structured_is_tagged_nostream(
     monkeypatch.setattr(llm, "build_openrouter_model", lambda settings: FakeClient())
 
     async def classify(_state: _State) -> _State:
-        result = await llm.ainvoke_structured("system", [], _Result)
+        result = await llm.ainvoke_structured("system", [], _Result, settings=SETTINGS)
         return {"value": result.value}
 
     builder = StateGraph(_State, input_schema=_State, output_schema=_State)
@@ -171,7 +171,7 @@ async def test_a_structured_request_closes_every_object_in_its_schema(
     )
 
     # Act
-    result = await llm.ainvoke_structured("system", [], _Nested)
+    result = await llm.ainvoke_structured("system", [], _Nested, settings=SETTINGS)
 
     # Assert
     sent = requests[0]["response_format"]["json_schema"]
@@ -199,7 +199,7 @@ async def test_a_cut_off_structured_reply_is_an_error_even_when_it_parses(
 
     # Act + Assert
     with pytest.raises(LLMInvocationError, match=finish_reason):
-        await llm.ainvoke_structured("system", [], _Nested)
+        await llm.ainvoke_structured("system", [], _Nested, settings=SETTINGS)
 
 
 @pytest.mark.anyio
@@ -212,7 +212,7 @@ async def test_a_structured_reply_that_does_not_fit_its_schema_is_an_error(
 
     # Act + Assert
     with pytest.raises(LLMInvocationError, match="no usable object"):
-        await llm.ainvoke_structured("system", [], _Nested)
+        await llm.ainvoke_structured("system", [], _Nested, settings=SETTINGS)
 
 
 @pytest.mark.parametrize("finish_reason", ["stop", "tool_calls", None])
