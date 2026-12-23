@@ -61,30 +61,6 @@ class QuotaExceededError(PipelineError):
     status: ClassVar[int] = 429
 
 
-class DocumentUnreadableError(PipelineError):
-    """The uploaded file is not a PDF or UTF-8 text file, or holds no readable text."""
-
-    status: ClassVar[int] = 422
-
-
-class DocumentTooLargeError(PipelineError):
-    """The uploaded file is over the byte, page, or chunk cap."""
-
-    status: ClassVar[int] = 413
-
-
-class DocumentLimitError(PipelineError):
-    """The user already holds the most documents a user may keep."""
-
-    status: ClassVar[int] = 409
-
-
-class NoDocumentError(PipelineError):
-    """A document question reached a thread that has no document."""
-
-    status: ClassVar[int] = 409
-
-
 class SandboxUnavailableError(PipelineError):
     """The code sandbox could not be reached, failed internally, or answered nothing usable."""
 

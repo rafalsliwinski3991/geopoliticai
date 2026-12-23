@@ -23,7 +23,7 @@ from agents.orchestrator import (
     build_graph,
 )
 from agents.orchestrator import graph as _default_graph
-from api import documents, routes, stream
+from api import routes, stream
 from shared.config import (
     init_environment,
     read_thread_write_cutoff,
@@ -208,7 +208,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -221,4 +221,3 @@ async def answer_pipeline_error(_request: Request, exc: PipelineError) -> JSONRe
 
 app.include_router(routes.router)
 app.include_router(stream.router)
-app.include_router(documents.router)

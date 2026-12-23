@@ -3,7 +3,6 @@
 import pytest
 
 from agents.orchestrator.prompts import (
-    SUPERVISOR_DOCUMENT_PROMPT,
     SUPERVISOR_SYSTEM_PROMPT,
 )
 
@@ -75,69 +74,3 @@ def test_supervisor_prompt_routes_depth_requests_to_the_regular_expert() -> None
     assert describes_expert is True
     assert offers_retired_tool is False
     assert describes_sticky_depth is False
-
-
-def test_the_document_prompt_names_only_the_document_tool() -> None:
-    """A research tool named here would invite a call the document thread cannot run."""
-    # Arrange
-    research_tools = (
-        "run_expert",
-        "run_deep_forecaster",
-    )
-
-    # Act
-    named = [tool for tool in research_tools if tool in SUPERVISOR_DOCUMENT_PROMPT]
-
-    # Assert
-    assert named == []
-    assert "run_document" in SUPERVISOR_DOCUMENT_PROMPT
-
-
-def test_the_document_prompt_keeps_the_language_rule() -> None:
-    """The refusal for other languages holds in a document thread too."""
-    # Arrange
-    rule = "other than English or Polish"
-
-    # Act
-    kept = rule in SUPERVISOR_DOCUMENT_PROMPT
-
-    # Assert
-    assert kept is True
-
-
-def test_the_document_prompt_passes_the_message_unchanged() -> None:
-    """The document agent rewrites the question itself; a supervisor rewrite would lose its wording."""
-    # Arrange
-    rule = "exactly as written"
-
-    # Act
-    kept = rule in SUPERVISOR_DOCUMENT_PROMPT
-
-    # Assert
-    assert kept is True
-
-
-def test_the_document_prompt_sends_a_greeting_with_a_question_to_the_document() -> None:
-    """The message "hej, o czym jest ten dokument" got the canned greeting because it began with "hej"."""
-    # Arrange
-    rule = "even when it starts with a greeting"
-
-    # Act
-    kept = rule in SUPERVISOR_DOCUMENT_PROMPT
-
-    # Assert
-    assert kept is True
-
-
-def test_the_document_prompt_answers_directly_only_to_a_message_with_no_question() -> (
-    None
-):
-    """The direct answer is for a bare greeting or thanks, never for a message that also asks about the document."""
-    # Arrange
-    rule = "holds no question about the document"
-
-    # Act
-    kept = rule in SUPERVISOR_DOCUMENT_PROMPT
-
-    # Assert
-    assert kept is True

@@ -14,7 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from agents.orchestrator.graph import build_runtime_config
 from api import app as app_module
-from api import documents, rate_limit
+from api import rate_limit
 from db.web.sql import claim_thread, find_owned_thread_created_at
 
 pytestmark = pytest.mark.anyio
@@ -38,7 +38,6 @@ async def account(
     monkeypatch.setattr(app_module, "init_tracing", lambda: None)
     monkeypatch.setattr(app_module, "require_env", lambda: None)
     rate_limit._rate_limit_store.clear()
-    rate_limit._upload_store.clear()
 
     app = app_module.app
     async with app_module.lifespan(app):
@@ -86,7 +85,6 @@ async def account(
                 for thread in rows:
                     await app.state.graph.checkpointer.adelete_thread(thread["id"])
                 for statement in (
-                    "DELETE FROM agentic.document_chunks WHERE user_id = %s",
                     "DELETE FROM chat_threads WHERE user_id = %s",
                     "DELETE FROM quota WHERE user_id = %s",
                     "DELETE FROM users_user WHERE id = %s",
@@ -202,28 +200,3 @@ async def test_a_thread_created_after_the_cutoff_still_runs(
         for line in response.text.splitlines()
         if line.startswith("data: ")
     ]
-
-
-async def test_old_thread_document_actions_still_work(
-    account: tuple[httpx.AsyncClient, int, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The turn gate does not prevent managing documents on an archived thread."""
-    # Arrange
-    client, user_id, thread_id = account
-    await seed_history(user_id, thread_id)
-    await archive_thread(thread_id)
-    path = f"/api/threads/{thread_id}/document"
-
-    async def embed(texts: list[str]) -> list[list[float]]:
-        return [[1.0] + [0.0] * 1535 for _ in texts]
-
-    monkeypatch.setattr(documents, "embed_texts", embed)
-
-    # Act
-    upload = await client.post(path, params={"filename": "notes.txt"}, content=b"Notes")
-    removal = await client.delete(path)
-
-    # Assert
-    assert upload.json() == {"filename": "notes.txt", "chunks": 1}
-    assert removal.status_code == 204
-    assert (await client.get(f"/api/threads/{thread_id}")).json()["document"] is None

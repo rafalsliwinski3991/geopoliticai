@@ -15,7 +15,6 @@ from starlette.types import Message
 
 from agents.expert import calculation
 from agents.expert.consts.sources import EXPERT_SOURCES
-from api import documents
 from api.app import app
 from evals.helpers.graph import load_sources, replay_sources
 from loadtests.fakes import (
@@ -397,79 +396,3 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
         decision.assert_awaited_once()
     else:
         execute.assert_awaited_once_with(code)
-
-
-@pytest.mark.anyio
-async def test_document_page_citations_reach_http_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Page-range citations survive HTTP delivery while the document name stays private."""
-    # Arrange
-    retrieve = importlib.import_module("agents.document_handler.nodes.retrieve")
-    answer = importlib.import_module("agents.document_handler.nodes.answer")
-    embed = AsyncMock(return_value=[0.1])
-    search = AsyncMock(
-        return_value=[
-            {
-                "filename": "fees.pdf",
-                "index": 1,
-                "page_start": 7,
-                "page_end": 8,
-                "text": "The fee is 5%.",
-            }
-        ]
-    )
-    expected = "The fee is 5% [pp. 7–8]."
-
-    async def stream(system: str, prompt: str, **kwargs: object) -> AsyncIterator[str]:
-        assert "Cite as: [pp. 7–8]" in prompt
-        assert "fees.pdf" not in prompt
-        yield "The fee is 5% "
-        yield "[pp. 7–8]."
-
-    monkeypatch.setattr(retrieve, "embed_query", embed)
-    monkeypatch.setattr(answer, "astream_text", stream)
-    token = mint_token(1, os.environ["JWT_SIGNING_KEY"])
-
-    # Act
-    with fake_backend(LatencyProfile()) as db, monkeypatch.context() as patches:
-        patches.setattr(
-            documents, "read_document_name", AsyncMock(return_value="fees.pdf")
-        )
-        patches.setattr(documents, "_search_chunks", search)
-        async with _asgi_client() as client:
-            response = await client.post(
-                STREAM_PATH,
-                json={"query": "What is the fee?", "thread_id": "document-1"},
-                headers={"Authorization": f"Bearer {token}"},
-            )
-
-    # Assert
-    assert response.status_code == 200
-    frames = [
-        frame for line in response.text.splitlines() if (frame := parse_frame(line))
-    ]
-    assert [frame["content"] for frame in frames if frame["type"] == "token"] == [
-        "The fee is 5% ",
-        "[pp. 7–8].",
-    ]
-    assert frames[-1]["type"] == "result" and frames[-1]["output"] == expected
-    assert sum(db.used.values()) == 1
-    search.assert_awaited_once()
-
-
-@pytest.mark.anyio
-async def test_a_thread_read_on_the_fakes_has_no_document() -> None:
-    """The fake backend has no chunk table; the thread read must not reach the real pool."""
-    # Arrange
-    token = mint_token(1, os.environ["JWT_SIGNING_KEY"])
-    headers = {"Authorization": f"Bearer {token}"}
-
-    # Act
-    with fake_backend(LatencyProfile()) as db:
-        await db.claim_thread(POOL, thread_id="load-1", user_id=1, title="first")
-        async with _asgi_client() as client:
-            response = await client.get(f"{THREADS_PATH}/load-1", headers=headers)
-
-    # Assert
-    assert response.json()["document"] is None

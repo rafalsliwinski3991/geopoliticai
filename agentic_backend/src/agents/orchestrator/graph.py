@@ -8,17 +8,9 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from agents.orchestrator.nodes.supervisor import supervisor
-from agents.orchestrator.state import OrchestratorContext, OrchestratorState
+from agents.orchestrator.state import OrchestratorState
 from agents.orchestrator.tools import ALL_TOOLS
 from shared.tracing import init_tracing
-
-
-def _route_after_tools(state: OrchestratorState) -> str:
-    # A document answer ends its own turn: the footer offers tools a document
-    # thread does not have.
-    if state.get("destination") == "document":
-        return END
-    return "supervisor"
 
 
 def build_graph(checkpointer: Any | None = None) -> Any:
@@ -33,7 +25,7 @@ def build_graph(checkpointer: Any | None = None) -> Any:
     included, raise to the API's error frame and its refund. The default would
     turn a malformed call into an error ToolMessage that nothing retries.
     """
-    orchestrator = StateGraph(OrchestratorState, context_schema=OrchestratorContext)
+    orchestrator = StateGraph(OrchestratorState)
     orchestrator.add_node("supervisor", supervisor)
     orchestrator.add_node("tools", ToolNode(ALL_TOOLS, handle_tool_errors=False))
 
@@ -43,11 +35,7 @@ def build_graph(checkpointer: Any | None = None) -> Any:
         tools_condition,
         {"tools": "tools", END: END},
     )
-    orchestrator.add_conditional_edges(
-        "tools",
-        _route_after_tools,
-        {"supervisor": "supervisor", END: END},
-    )
+    orchestrator.add_edge("tools", "supervisor")
 
     return orchestrator.compile(name="orchestrator", checkpointer=checkpointer)
 

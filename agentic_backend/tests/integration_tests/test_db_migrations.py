@@ -62,41 +62,17 @@ def test_stray_table_migration_skips_absent_public_tables(
         migration.upgrade()
 
 
-def test_the_head_revision_creates_the_chunks_table_and_the_vector_extension() -> None:
-    """Document upload needs pgvector and `agentic.document_chunks`; a database
-    migrated to head without them would fail on the first upload."""
+def test_the_head_revision_drops_the_uploaded_documents_table() -> None:
+    """Uploaded documents are gone from the product; their private text must not
+    stay in the database after the release that removes the feature."""
     # Arrange
-    expected_columns = {
-        "id",
-        "thread_id",
-        "user_id",
-        "filename",
-        "chunk_index",
-        "content",
-        "embedding",
-        "page_start",
-        "page_end",
-        "created_at",
-    }
+    query = "SELECT to_regclass('agentic.document_chunks') AS relation"
 
     # Act
     with connect(
         os.environ["DATABASE_URL"], autocommit=True, row_factory=dict_row
     ) as conn:
-        extension = conn.execute(
-            "SELECT extnamespace::regnamespace::text AS schema"
-            " FROM pg_extension WHERE extname = 'vector'"
-        ).fetchone()
-        columns = conn.execute(
-            "SELECT column_name FROM information_schema.columns"
-            " WHERE table_schema = 'agentic' AND table_name = 'document_chunks'"
-        ).fetchall()
-        index = conn.execute(
-            "SELECT 1 AS found FROM pg_indexes WHERE schemaname = 'agentic'"
-            " AND indexname = 'document_chunks_thread_id_idx'"
-        ).fetchone()
+        row = conn.execute(query).fetchone()
 
     # Assert
-    assert extension == {"schema": "public"}
-    assert {row["column_name"] for row in columns} == expected_columns
-    assert index is not None
+    assert row == {"relation": None}

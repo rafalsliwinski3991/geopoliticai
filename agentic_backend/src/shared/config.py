@@ -43,10 +43,6 @@ REQUIRED_ENV_VARS = (
 # UTC day), spent by INCREMENT_SITE_QUOTA just before the caller's own count.
 DAILY_RESEARCH_TURNS = 50
 DAILY_RESEARCH_TURNS_ALL_USERS = 2500
-MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
-MAX_DOCUMENT_PAGES = 500
-MAX_DOCUMENT_CHUNKS = 1_500
-MAX_DOCUMENTS_PER_USER = 5
 # A forecast (agents/deep_forecaster/) spends this many of a user's daily units:
 # research over the forecasters' sites, a 7-member council voting twice, and up to 14 minutes
 # of wall time (brainstorm 2026Sep30 Q22, Q25). Follow-ups are ordinary turns.

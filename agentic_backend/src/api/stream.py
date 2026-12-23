@@ -18,9 +18,7 @@ from agents.orchestrator import (
     build_initial_orchestrator_state,
     build_runtime_config,
 )
-from agents.orchestrator.state import OrchestratorContext
 from api.auth import Identity, require_identity
-from api.documents import build_orchestrator_context
 from api.quota import Charge, charge_turn, refund_turn
 from api.rate_limit import enforce_rate_limit
 from db.web.sql import (
@@ -70,7 +68,7 @@ ANSWER_NODES = frozenset({"supervisor"})
 
 # `other` — a chat answer from the supervisor — is absent on purpose (Q5b):
 # chat turns stay free.
-RESEARCH_DESTINATIONS = frozenset({"geopolitical", "forecast", "document"})
+RESEARCH_DESTINATIONS = frozenset({"geopolitical", "forecast"})
 
 
 @dataclass(frozen=True)
@@ -110,7 +108,6 @@ async def _astream_answer(
     graph: Any,
     graph_input: Any,
     thread_id: str,
-    context: OrchestratorContext | None = None,
 ) -> AsyncGenerator[StreamEvent, None]:
     """Run the orchestrator graph, yielding typed stream events.
 
@@ -121,8 +118,8 @@ async def _astream_answer(
       namespace filter must NOT be applied here**: an event emitted inside a
       subgraph arrives under the child's namespace.
     * `updates` carries the supervisor's routing decision, from the root only.
-    * `messages` carries the supervisor's chat answer; expert and document
-      tokens come through `custom`.
+    * `messages` carries the supervisor's chat answer; expert tokens come
+      through `custom`.
 
     The `custom` branch must be dispatched **before** the `messages` unpacking
     below: a custom event is a frame model or a dict that `NODE_EVENT` accepts,
@@ -134,7 +131,6 @@ async def _astream_answer(
     async for namespace, mode, data in graph.astream(
         graph_input,
         config=config,
-        context=context,
         stream_mode=["custom", "updates", "messages"],
         subgraphs=True,
     ):
@@ -239,14 +235,10 @@ async def run_pipeline_stream_endpoint(
 
         try:
             yield encode_frame(THINKING_PROGRESS)
-            context = await build_orchestrator_context(
-                pool, thread_id=payload.thread_id, user_id=identity.user_id
-            )
             async for event in _astream_answer(
                 graph,
                 build_initial_orchestrator_state(payload.query),
                 payload.thread_id,
-                context=context,
             ):
                 match event:
                     case ProgressFrame():

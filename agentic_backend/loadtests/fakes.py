@@ -40,10 +40,9 @@ from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResu
 from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agents.document_handler.nodes.retrieve import RewrittenQuery
 from agents.expert.calculation import CalculationDecision
 from agents.orchestrator import build_graph
-from api import documents, quota, rate_limit, routes, stream
+from api import quota, rate_limit, routes, stream
 from api.app import app
 from db.web.sql import ThreadRow, quota_day
 from loadtests.turns import RESEARCH_KEYWORD
@@ -86,15 +85,13 @@ class LatencyProfile:
 class FakeChatModel(BaseChatModel):
     """A chat model that answers from a fixed script after the profile's delay.
 
-    With tools bound it is the supervisor: document mode calls `run_document`;
-    otherwise `RESEARCH_KEYWORD` selects `run_expert` instead of small talk.
-    Unbound it streams `ANSWER_TEXT`.
+    With tools bound it is the supervisor: `RESEARCH_KEYWORD` selects `run_expert`
+    instead of small talk. Unbound it streams `ANSWER_TEXT`.
     """
 
     first_token_delay: float = 0.0
     per_token_delay: float = 0.0
     tools_bound: bool = False
-    document_bound: bool = False
 
     @property
     def _llm_type(self) -> str:
@@ -102,26 +99,15 @@ class FakeChatModel(BaseChatModel):
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
         """Return a copy that routes like the supervisor."""
-        return self.model_copy(
-            update={
-                "tools_bound": True,
-                "document_bound": any(tool.name == "run_document" for tool in tools),
-            }
-        )
+        return self.model_copy(update={"tools_bound": True})
 
     def with_structured_output(self, schema: Any, **kwargs: Any) -> Any:
-        """Script the expert assessment and the document rewrite."""
+        """Script the expert assessment."""
 
-        async def reply(
-            messages: list[BaseMessage],
-        ) -> CalculationDecision | RewrittenQuery:
+        async def reply(messages: list[BaseMessage]) -> CalculationDecision:
             await asyncio.sleep(self.first_token_delay)
             if schema is CalculationDecision:
                 return CalculationDecision(code=None)
-            if schema is RewrittenQuery:
-                return RewrittenQuery(
-                    search_query=messages[-1].text, language="en", scope="passages"
-                )
             raise ValueError(f"No load-test response for {schema}")
 
         return RunnableLambda(reply)
@@ -132,13 +118,13 @@ class FakeChatModel(BaseChatModel):
         query = next(
             (m.text for m in reversed(messages) if isinstance(m, HumanMessage)), ""
         )
-        if not self.document_bound and RESEARCH_KEYWORD not in query.lower():
+        if RESEARCH_KEYWORD not in query.lower():
             return AIMessage(CHAT_ANSWER)
         return AIMessage(
             content="",
             tool_calls=[
                 {
-                    "name": "run_document" if self.document_bound else "run_expert",
+                    "name": "run_expert",
                     "args": {"query": query},
                     "id": f"call-{uuid4().hex}",
                     "type": "tool_call",
@@ -240,12 +226,6 @@ class InMemoryWebDb:
         await asyncio.sleep(self.delay)
         self.owners.setdefault(thread_id, (user_id, title, datetime.now(UTC)))
         return self.owners[thread_id][0] == user_id
-
-    async def read_document_name(
-        self, pool: Any, *, thread_id: str, user_id: int
-    ) -> None:
-        """No thread has a document: the load test never uploads one."""
-        return None
 
     async def owns_thread(self, pool: Any, *, thread_id: str, user_id: int) -> bool:
         """Report whether this thread exists and belongs to this user."""
@@ -375,12 +355,6 @@ def fake_backend(profile: LatencyProfile) -> Iterator[InMemoryWebDb]:
             (routes, "quota_used"),
         ):
             stack.enter_context(patch.object(module, name, getattr(db, name)))
-        stack.enter_context(
-            patch.object(routes, "read_document_name", db.read_document_name)
-        )
-        stack.enter_context(
-            patch.object(documents, "read_document_name", db.read_document_name)
-        )
         for name in (
             "quota_used",
             "increment_quota",

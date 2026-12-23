@@ -9,7 +9,6 @@ import httpx
 import jwt
 import pytest
 
-from agents.orchestrator.state import OrchestratorContext
 from api import quota as quota_module
 from api import rate_limit, routes, stream
 from api.app import app
@@ -38,7 +37,6 @@ def _client_with_token(token: str) -> httpx.AsyncClient:
 @pytest.fixture
 def client() -> httpx.AsyncClient:
     rate_limit._rate_limit_store.clear()
-    rate_limit._upload_store.clear()
     quota_module._refunded_units.clear()
     app.state.pool = None  # every test patches the threads helpers it needs
     app.state.thread_write_cutoff = None
@@ -73,16 +71,6 @@ def _owned_thread_with_quota_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
         return datetime(2026, 12, 11, tzinfo=timezone.utc)
 
     monkeypatch.setattr(stream, "find_owned_thread_created_at", created_at)
-
-    async def no_document(*args: Any, **kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(routes, "read_document_name", no_document)
-
-    async def no_context(*args: Any, **kwargs: Any) -> OrchestratorContext:
-        return OrchestratorContext()
-
-    monkeypatch.setattr(stream, "build_orchestrator_context", no_context)
 
 
 @dataclass
