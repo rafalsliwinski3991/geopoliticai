@@ -31,16 +31,13 @@ from urllib.parse import urlsplit
 from langchain_core.tools import BaseTool, tool
 
 from agents.deep_forecaster.config import LIMITS
-from agents.deep_forecaster.consts.forecasters import (
-    FORECASTER_SOURCES,
-    FORECASTERS_BY_ID,
-    Forecaster,
-)
 from agents.deep_forecaster.consts.progress import (
     READ_PROGRESS_LABEL,
     SEARCH_PROGRESS_LABEL,
 )
 from agents.deep_forecaster.state import ResearchRun
+from agents.web_researcher.consts.forecasters import FORECASTERS_BY_ID, Forecaster
+from agents.web_researcher.sources import FORECASTER_SOURCES
 from models import Candidate, Source, SourcePolicy
 from services.page_reader import fetch_sources
 from services.web_search import search_allowlisted

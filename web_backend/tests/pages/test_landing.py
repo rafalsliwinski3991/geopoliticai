@@ -13,55 +13,35 @@ from django.utils.text import capfirst
 from pages.consts import FORECASTERS, LANDING_SECTIONS
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-allow_list_path = _REPO_ROOT / "agentic_backend" / "src" / "agents" / "expert" / "consts" / "sources.py"
+_SOURCE_LISTS = (
+    _REPO_ROOT / "agentic_backend" / "src" / "agents" / "web_researcher" / "consts"
+)
 
 
-def canonical_allow_domains() -> frozenset[str]:
-    """The expert's ALLOWED_DOMAINS, read by AST.
+def read_entries(filename: str, kind: str) -> list[tuple[object, ...]]:
+    """The positional arguments of each `kind(...)` entry in a source list, by AST.
 
-    web_backend may not import the agent package, so the drift guard parses
-    the literal source instead: any change on either side fails one test.
+    web_backend may not import the agent package, so the drift guard parses the
+    literal source instead: any change on either side fails one test.
     """
-    tree = ast.parse(allow_list_path.read_text())
-    for node in ast.walk(tree):
-        targets: tuple[ast.expr, ...] = ()
-        if isinstance(node, ast.AnnAssign):
-            targets = (node.target,)
-        elif isinstance(node, ast.Assign):
-            targets = tuple(node.targets)
-        if any(
-            isinstance(target, ast.Name) and target.id == "ALLOWED_DOMAINS"
-            for target in targets
-        ):
-            value = (
-                node.value  # type: ignore[union-attr]
-                if isinstance(node, ast.AnnAssign)
-                else node.value  # type: ignore[union-attr]
-            )
-            return frozenset(ast.literal_eval(value))
-    raise AssertionError("ALLOWED_DOMAINS not found in the expert's sources.py")
-
-
-def canonical_forecasters() -> tuple[tuple[str, str, tuple[str, ...]], ...]:
-    """The deep forecaster's FORECASTERS as (name, focus, domains), read by AST."""
-    path = (
-        _REPO_ROOT
-        / "agentic_backend"
-        / "src"
-        / "agents"
-        / "deep_forecaster"
-        / "consts"
-        / "forecasters.py"
-    )
-    tree = ast.parse(path.read_text())
-    calls = [
-        node
+    tree = ast.parse((_SOURCE_LISTS / filename).read_text())
+    return [
+        tuple(ast.literal_eval(arg) for arg in node.args)
         for node in ast.walk(tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
-        and node.func.id == "Forecaster"
+        and node.func.id == kind
     ]
-    rows = [tuple(ast.literal_eval(arg) for arg in call.args) for call in calls]
+
+
+def canonical_allow_domains() -> frozenset[str]:
+    """The domains on the news list."""
+    return frozenset(str(row[0]) for row in read_entries("news.py", "Outlet"))
+
+
+def canonical_forecasters() -> tuple[tuple[object, ...], ...]:
+    """The forecasters as (name, focus, domains)."""
+    rows = read_entries("forecasters.py", "Forecaster")
     return tuple((row[1], row[3], row[5]) for row in rows)
 
 
@@ -113,7 +93,7 @@ class LandingPageTests(SimpleTestCase):
             self.assertContains(response, heading)
 
     def test_every_allow_listed_domain_is_on_the_spectrum(self) -> None:
-        """The copy is manual (§7: web_backend may not import the expert),
+        """The copy is manual (web_backend may not import the agents),
         so the drift guard checks the complete roster instead."""
         # Arrange
         # Act
@@ -131,7 +111,7 @@ class LandingPageTests(SimpleTestCase):
             label = f'<span class="count">{len(band.domains)}</span>'
             self.assertContains(response, label)
 
-    def test_the_roster_is_the_expert_allow_list_verbatim(self) -> None:
+    def test_the_roster_is_the_news_list_verbatim(self) -> None:
         """Set equality against the canonical AST-read allow-list, so a change
         to either side fails this guard instead of going public stale."""
         # Arrange

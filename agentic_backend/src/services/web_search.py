@@ -28,6 +28,8 @@ BRAVE_MAX_QUERY_CHARS = 400
 BRAVE_MAX_QUERY_WORDS = 50
 QUERY_TRIM_CHARS = 140
 QUERY_TRIM_WORDS = 20
+# Brave reads at most this many `site:` filters in one query.
+BRAVE_MAX_SITE_FILTERS = 10
 # A Brave text field arrives with its ends trimmed.
 StripText = Annotated[str, AfterValidator(str.strip)]
 
@@ -62,6 +64,33 @@ def _trim_query(query: str) -> str:
     return " ".join(words)
 
 
+def _join_site_filter(domains: Sequence[str]) -> str:
+    """Return the filter that keeps a query to these sites."""
+    return " OR ".join(f"site:{domain}" for domain in domains)
+
+
+def _fits_any_query(domains: Sequence[str]) -> bool:
+    """Return whether these sites stay inside Brave's limits after any trimmed query."""
+    site_filter = _join_site_filter(domains)
+    return (
+        len(domains) <= BRAVE_MAX_SITE_FILTERS
+        and QUERY_TRIM_CHARS + len(f" ({site_filter})") <= BRAVE_MAX_QUERY_CHARS
+        and QUERY_TRIM_WORDS + len(site_filter.split()) <= BRAVE_MAX_QUERY_WORDS
+    )
+
+
+def split_into_batches(domains: Sequence[str]) -> tuple[tuple[str, ...], ...]:
+    """Split a source list into as few batches as fit any query.
+
+    Sites are dealt round-robin, so each search keeps the list's mix.
+    """
+    for count in range(1, len(domains) + 1):
+        batches = tuple(tuple(domains[start::count]) for start in range(count))
+        if all(_fits_any_query(batch) for batch in batches):
+            return batches
+    raise ValueError("A source's domain is too long for any Brave query.")
+
+
 def build_batch_query(query: str, domains: Sequence[str]) -> str:
     """Build a site-filtered query inside Brave's documented limits."""
     head = _trim_query(query)
@@ -69,8 +98,7 @@ def build_batch_query(query: str, domains: Sequence[str]) -> str:
         raise ValueError("Query is empty after trimming.")
     kept = list(domains)
     while kept:
-        site_filter = " OR ".join(f"site:{domain}" for domain in kept)
-        candidate = f"{head} ({site_filter})"
+        candidate = f"{head} ({_join_site_filter(kept)})"
         if (
             len(candidate) <= BRAVE_MAX_QUERY_CHARS
             and len(candidate.split()) <= BRAVE_MAX_QUERY_WORDS

@@ -6,10 +6,14 @@ import pytest
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from agents.expert.consts.sources import EXPERT_SOURCES
+from agents.web_researcher.sources import NEWS_SOURCES
 from models import Candidate, SourcePolicy
 from services import web_search
+from services.web_search import build_batch_query, split_into_batches
 from shared.errors import SearchUnavailableError
+
+# The longest query Brave is sent: longer questions are trimmed to 140 characters.
+LONGEST_QUESTION = " ".join(["international"] * 9 + ["geopolitically"])
 
 
 def _response(results: list[object]) -> httpx.Response:
@@ -28,22 +32,21 @@ def _brave_key(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_allowed_domain_accepts_subdomains_and_rejects_lookalikes() -> None:
     # Act + Assert
     assert (
-        web_search.allowed_domain("https://www.bbc.com/news", EXPERT_SOURCES)
+        web_search.allowed_domain("https://www.bbc.com/news", NEWS_SOURCES) == "bbc.com"
+    )
+    assert (
+        web_search.allowed_domain("https://edition.bbc.com/news", NEWS_SOURCES)
         == "bbc.com"
     )
     assert (
-        web_search.allowed_domain("https://edition.bbc.com/news", EXPERT_SOURCES)
-        == "bbc.com"
-    )
-    assert (
-        web_search.allowed_domain("https://bbc.com.evil.example/x", EXPERT_SOURCES)
+        web_search.allowed_domain("https://bbc.com.evil.example/x", NEWS_SOURCES)
         is None
     )
 
 
 def test_batch_query_limits() -> None:
     # Act
-    built = web_search.build_batch_query("word " * 400, EXPERT_SOURCES.batches[0])
+    built = web_search.build_batch_query("word " * 400, NEWS_SOURCES.batches[0])
     # Assert
     assert len(built) <= web_search.BRAVE_MAX_QUERY_CHARS
     assert len(built.split()) <= web_search.BRAVE_MAX_QUERY_WORDS
@@ -59,7 +62,7 @@ def test_merge_caps_and_defers() -> None:
     # Act
     merged = web_search.merge_candidates(
         [batch, [Candidate("d", "https://bloomberg.com/1", "bloomberg.com")]],
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     # Assert
     assert [candidate.url for candidate in merged] == [
@@ -95,7 +98,7 @@ async def test_search_makes_exactly_three_batches_and_gates_urls(
 
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
     # Act
-    candidates = await web_search.search_allowlisted("question", EXPERT_SOURCES)
+    candidates = await web_search.search_allowlisted("question", NEWS_SOURCES)
     # Assert
     assert len(calls) == 3
     assert all(candidate.domain == "bbc.com" for candidate in candidates)
@@ -118,7 +121,7 @@ async def test_all_search_batches_failing_raises(
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
     # Act + Assert
     with pytest.raises(SearchUnavailableError):
-        await web_search.search_allowlisted("question", EXPERT_SOURCES)
+        await web_search.search_allowlisted("question", NEWS_SOURCES)
 
 
 @pytest.mark.anyio
@@ -146,7 +149,7 @@ async def test_brave_items_without_a_usable_url_or_title_are_handled(
 
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
     # Act
-    candidates = await web_search.search_allowlisted("question", EXPERT_SOURCES)
+    candidates = await web_search.search_allowlisted("question", NEWS_SOURCES)
     # Assert
     assert {candidate.url: candidate.title for candidate in candidates} == {
         "https://bbc.com/article": "keep",
@@ -189,7 +192,7 @@ async def test_a_brave_body_of_the_wrong_shape_fails_the_batch(
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
     # Act + Assert
     with pytest.raises(SearchUnavailableError):
-        await web_search.search_allowlisted("question", EXPERT_SOURCES)
+        await web_search.search_allowlisted("question", NEWS_SOURCES)
 
 
 @pytest.mark.anyio
@@ -205,7 +208,7 @@ async def test_search_preserves_cancellation(
     monkeypatch.setattr(web_search, "_brave_batch", cancelled_batch)
     # Act + Assert
     with pytest.raises(asyncio.CancelledError):
-        await web_search.search_allowlisted("question", EXPERT_SOURCES)
+        await web_search.search_allowlisted("question", NEWS_SOURCES)
 
 
 @pytest.mark.anyio
@@ -227,16 +230,16 @@ async def test_search_span_counts_results_and_failed_batches(
                 Candidate("r1", "https://bbc.com/one", "bbc.com"),
                 Candidate("r2", "https://bbc.com/two", "bbc.com"),
             ]
-        if "dw.com" in domains:
-            return [Candidate("a1", "https://dw.com/one", "dw.com")]
+        if "npr.org" in domains:
+            return [Candidate("a1", "https://npr.org/one", "npr.org")]
         raise httpx.ConnectError("batch down")
 
     monkeypatch.setattr(web_search, "_brave_batch", fake_batch)
     # Act
-    candidates = await web_search.search_allowlisted("question", EXPERT_SOURCES)
+    candidates = await web_search.search_allowlisted("question", NEWS_SOURCES)
     span = _span_by_name(captured_spans, "brave_search")
     # Assert
-    assert len(candidates) == 3  # 2 bbc + 1 dw survive the merge
+    assert len(candidates) == 3  # 2 bbc + 1 npr survive the merge
     attributes = _attrs(span)
     assert attributes["search.batches"] == 3
     assert attributes["search.failed_batches"] == 1
@@ -263,13 +266,13 @@ async def test_search_span_names_the_policy_domains(
 
     monkeypatch.setattr(web_search, "_brave_batch", fake_batch)
     # Act
-    await web_search.search_allowlisted("question", EXPERT_SOURCES)
+    await web_search.search_allowlisted("question", NEWS_SOURCES)
     span = _span_by_name(captured_spans, "brave_search")
     # Assert
     # OTel records sequence attributes as tuples; normalize before comparing.
     recorded = _attrs(span)["search.domains"]
     assert isinstance(recorded, tuple)
-    assert list(recorded) == sorted(EXPERT_SOURCES.allowed_domains)
+    assert list(recorded) == sorted(NEWS_SOURCES.allowed_domains)
 
 
 @pytest.mark.anyio
@@ -289,11 +292,11 @@ async def test_the_search_span_records_every_batch_failing(
     monkeypatch.setattr(web_search, "_brave_batch", failing_batch)
     # Act
     with pytest.raises(SearchUnavailableError):
-        await web_search.search_allowlisted("question", EXPERT_SOURCES)
+        await web_search.search_allowlisted("question", NEWS_SOURCES)
     span = _span_by_name(captured_spans, "brave_search")
     # Assert
     attributes = _attrs(span)
-    assert attributes["search.batches"] == len(EXPERT_SOURCES.batches)
+    assert attributes["search.batches"] == len(NEWS_SOURCES.batches)
     assert attributes["search.failed_batches"] == attributes["search.batches"]
     per_batch = attributes["search.results_per_batch"]
     assert isinstance(per_batch, tuple)
@@ -340,7 +343,7 @@ async def test_a_failed_brave_batch_records_its_http_status_on_the_span(
     # Arrange
     _fail_one_batch_with(monkeypatch, _status_error(status))
     # Act
-    await web_search.search_allowlisted("question", EXPERT_SOURCES)
+    await web_search.search_allowlisted("question", NEWS_SOURCES)
     span = _span_by_name(captured_spans, "brave_search")
     # Assert
     assert _attrs(span)["search.failures"] == (expected,)
@@ -355,7 +358,7 @@ async def test_a_timed_out_brave_batch_records_timeout(
     # Arrange
     _fail_one_batch_with(monkeypatch, httpx.ReadTimeout("slow"))
     # Act
-    await web_search.search_allowlisted("question", EXPERT_SOURCES)
+    await web_search.search_allowlisted("question", NEWS_SOURCES)
     span = _span_by_name(captured_spans, "brave_search")
     # Assert
     assert _attrs(span)["search.failures"] == ("timeout",)
@@ -370,7 +373,7 @@ async def test_any_other_brave_failure_records_its_exception_class(
     # Arrange
     _fail_one_batch_with(monkeypatch, httpx.ConnectError("boom"))
     # Act
-    await web_search.search_allowlisted("question", EXPERT_SOURCES)
+    await web_search.search_allowlisted("question", NEWS_SOURCES)
     span = _span_by_name(captured_spans, "brave_search")
     # Assert
     assert _attrs(span)["search.failures"] == ("ConnectError",)
@@ -394,7 +397,7 @@ async def test_a_search_with_no_failed_batch_records_no_failures(
 
     monkeypatch.setattr(web_search, "_brave_batch", fake_batch)
     # Act
-    await web_search.search_allowlisted("question", EXPERT_SOURCES)
+    await web_search.search_allowlisted("question", NEWS_SOURCES)
     span = _span_by_name(captured_spans, "brave_search")
     # Assert
     assert _attrs(span)["search.failures"] == ()
@@ -419,10 +422,10 @@ async def test_every_batch_failing_still_records_the_causes(
     monkeypatch.setattr(web_search, "_brave_batch", failing_batch)
     # Act
     with pytest.raises(SearchUnavailableError):
-        await web_search.search_allowlisted("question", EXPERT_SOURCES)
+        await web_search.search_allowlisted("question", NEWS_SOURCES)
     span = _span_by_name(captured_spans, "brave_search")
     # Assert
-    assert _attrs(span)["search.failures"] == ("429",) * len(EXPERT_SOURCES.batches)
+    assert _attrs(span)["search.failures"] == ("429",) * len(NEWS_SOURCES.batches)
 
 
 @pytest.mark.anyio
@@ -435,7 +438,7 @@ async def test_the_recorded_failure_never_carries_the_error_message(
     secret = "X-Subscription-Token: secret-token-123"
     _fail_one_batch_with(monkeypatch, RuntimeError(secret))
     # Act
-    await web_search.search_allowlisted("question", EXPERT_SOURCES)
+    await web_search.search_allowlisted("question", NEWS_SOURCES)
     span = _span_by_name(captured_spans, "brave_search")
     # Assert
     assert _attrs(span)["search.failures"] == ("RuntimeError",)
@@ -476,3 +479,59 @@ def _attrs(span: ReadableSpan) -> Mapping[str, object]:
     """Return the span's attributes, typed `object` for plain asserts."""
     attributes: Mapping[str, object] = span.attributes or {}
     return attributes
+
+
+@pytest.mark.parametrize(
+    ("sites", "sizes"),
+    [(1, [1]), (10, [10]), (11, [6, 5])],
+    ids=["one site", "the ten Brave reads", "one past ten"],
+)
+def test_a_source_list_is_split_into_as_few_searches_as_brave_allows(
+    sites: int, sizes: list[int]
+) -> None:
+    """Every batch is one paid Brave request, and Brave reads ten sites in each."""
+    # Arrange
+    domains = [f"site{number}.org" for number in range(sites)]
+
+    # Act
+    batches = split_into_batches(domains)
+
+    # Assert
+    assert [len(batch) for batch in batches] == sizes
+
+
+def test_neighbouring_sources_go_to_different_searches() -> None:
+    """A list groups like outlets together; dealing them out keeps every search mixed."""
+    # Arrange
+    domains = [f"site{number}.org" for number in range(12)]
+
+    # Act
+    batches = split_into_batches(domains)
+
+    # Assert
+    assert batches[0][:2] == ("site0.org", "site2.org")
+    assert batches[1][:2] == ("site1.org", "site3.org")
+
+
+def test_long_site_names_are_spread_until_every_query_fits() -> None:
+    """Ten long names pass Brave's 400 characters, and the query builder would drop some."""
+    # Arrange
+    domains = [f"{'a' * 40}{number}.org" for number in range(10)]
+
+    # Act
+    batches = split_into_batches(domains)
+
+    # Assert
+    queries = [build_batch_query(LONGEST_QUESTION, batch) for batch in batches]
+    assert [query.count("site:") for query in queries] == [len(b) for b in batches]
+    assert sum(len(batch) for batch in batches) == len(domains)
+
+
+def test_a_site_too_long_for_any_search_is_refused() -> None:
+    """A source that cannot be searched must fail loudly, not vanish from the list."""
+    # Arrange
+    domains = [f"{'a' * 300}.org"]
+
+    # Act + Assert
+    with pytest.raises(ValueError, match="too long"):
+        split_into_batches(domains)

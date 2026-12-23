@@ -14,8 +14,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from models import SourcePolicy
-
 
 @dataclass(frozen=True)
 class Forecaster:
@@ -130,14 +128,3 @@ FORECASTERS: tuple[Forecaster, ...] = (
     ),
 )
 FORECASTERS_BY_ID: dict[str, Forecaster] = {f.id: f for f in FORECASTERS}
-
-# The union of every forecaster's domains. A search narrows it to one
-# forecaster (`tools.forecaster_policy`); reads are checked against all of it.
-FORECASTER_SOURCES = SourcePolicy(
-    allowed_domains=tuple(domain for f in FORECASTERS for domain in f.domains),
-    batches=tuple(f.domains for f in FORECASTERS),
-    deferred_domains=frozenset(),
-    max_per_domain=10,
-    min_source_chars=500,
-    max_source_chars=20_000,
-)

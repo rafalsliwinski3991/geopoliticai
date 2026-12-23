@@ -14,7 +14,6 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
 
 import agents.deep_forecaster.tools as tools_module
 from agents.deep_forecaster.config import LIMITS
-from agents.deep_forecaster.consts.forecasters import FORECASTERS_BY_ID
 from agents.deep_forecaster.state import ResearchRun
 from agents.deep_forecaster.tools import (
     EMPTY_QUERY_MESSAGE,
@@ -27,6 +26,7 @@ from agents.deep_forecaster.tools import (
     UNREADABLE_MESSAGE,
     build_tools,
 )
+from agents.web_researcher.consts.forecasters import FORECASTERS_BY_ID
 from models import Candidate, Source
 from shared.errors import SearchUnavailableError
 from shared.frames import ProgressFrame

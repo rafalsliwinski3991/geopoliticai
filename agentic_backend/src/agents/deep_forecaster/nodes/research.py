@@ -30,7 +30,6 @@ from langgraph.runtime import Runtime
 
 from agents.capped_run import invoke_capped
 from agents.deep_forecaster.config import LIMITS, RESEARCH_LLM_SETTINGS
-from agents.deep_forecaster.consts.forecasters import FORECASTERS
 from agents.deep_forecaster.consts.progress import RESEARCH_LABEL
 from agents.deep_forecaster.prompts import (
     LEAD_SYSTEM_PROMPT,
@@ -44,6 +43,7 @@ from agents.deep_forecaster.state import (
     ResearchRun,
 )
 from agents.deep_forecaster.tools import build_tools
+from agents.web_researcher.consts.forecasters import FORECASTERS
 from services.llm import build_chat_model
 from shared.errors import LLMInvocationError, NoSourcesError, SearchUnavailableError
 from shared.tracing import start_span

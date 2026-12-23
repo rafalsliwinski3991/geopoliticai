@@ -1,9 +1,7 @@
-"""Unit tests for `agents.deep_forecaster.consts.forecasters`."""
+"""Unit tests for `agents.web_researcher.consts.forecasters`."""
 
-from agents.deep_forecaster.consts.forecasters import (
-    FORECASTER_SOURCES,
-    FORECASTERS,
-)
+from agents.web_researcher.consts.forecasters import FORECASTERS
+from agents.web_researcher.sources import FORECASTER_SOURCES
 
 
 def test_the_ids_are_unique_and_lowercase() -> None:

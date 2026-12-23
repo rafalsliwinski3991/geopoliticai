@@ -1,7 +1,7 @@
 """Editorial constants for the public site pages (unit 11).
 
 The source spectrum is a verbatim copy of
-`agentic_backend/src/agents/expert/consts/sources.py`'s `ALLOWED_DOMAINS` —
+`agentic_backend/src/agents/web_researcher/consts/news.py`'s outlets —
 the web_backend may not import the agent library, so the drift is guarded by
 `tests/pages/test_landing.py` instead of by code.
 """
@@ -17,7 +17,7 @@ OPERATOR = {
 }
 
 # The forecasters a forecast reads, copied from
-# `agentic_backend/src/agents/deep_forecaster/consts/forecasters.py`'s
+# `agentic_backend/src/agents/web_researcher/consts/forecasters.py`'s
 # `FORECASTERS` (name, focus, domains); drift is guarded by
 # `tests/pages/test_landing.py`.
 FORECASTERS = (

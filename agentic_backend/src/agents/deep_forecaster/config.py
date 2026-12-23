@@ -2,7 +2,7 @@
 
 Same rule as `agents/expert/config.py`: edited here directly, passed
 explicitly, never read from the environment. Whose writing the scouts read is
-editorial data in `consts/forecasters.py`.
+editorial data in `agents/web_researcher/consts/forecasters.py`.
 """
 
 from __future__ import annotations

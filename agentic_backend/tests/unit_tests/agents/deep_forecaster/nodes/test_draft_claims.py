@@ -9,8 +9,8 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
 
-from agents.deep_forecaster.consts.forecasters import FORECASTER_SOURCES
 from agents.deep_forecaster.models import Claim, EvidenceRef
+from agents.web_researcher.sources import FORECASTER_SOURCES
 from models import Source
 from shared.errors import LLMInvocationError
 from shared.frames import ProgressFrame

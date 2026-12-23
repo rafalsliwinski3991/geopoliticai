@@ -10,7 +10,7 @@ import pytest
 from langchain_core.messages import HumanMessage
 from starlette.types import Message
 
-from agents.expert.consts.sources import EXPERT_SOURCES
+from agents.web_researcher.sources import NEWS_SOURCES
 from api.app import app
 from loadtests.fakes import (
     ANSWER_TEXT,
@@ -94,7 +94,7 @@ async def test_the_fake_article_survives_extraction() -> None:
 
     # Assert
     assert page.text is not None
-    assert len(page.text) >= EXPERT_SOURCES.min_source_chars
+    assert len(page.text) >= NEWS_SOURCES.min_source_chars
 
 
 @pytest.mark.anyio

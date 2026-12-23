@@ -12,7 +12,6 @@ from langgraph.runtime import Runtime
 
 from agents.deep_forecaster.citations import links_in, paragraphs
 from agents.deep_forecaster.config import CLAIMS_LLM_SETTINGS, LIMITS
-from agents.deep_forecaster.consts.forecasters import FORECASTER_SOURCES
 from agents.deep_forecaster.consts.progress import CLAIMS_LABEL
 from agents.deep_forecaster.models import Claim, DraftedClaims
 from agents.deep_forecaster.prompts import (
@@ -21,6 +20,7 @@ from agents.deep_forecaster.prompts import (
 )
 from agents.deep_forecaster.render import render_deadline, render_sources
 from agents.deep_forecaster.state import ForecastRun, ForecastState
+from agents.web_researcher.sources import FORECASTER_SOURCES
 from models import Source
 from services.llm import ainvoke_structured
 from shared.errors import LLMInvocationError

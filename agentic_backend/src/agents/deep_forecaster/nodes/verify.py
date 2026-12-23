@@ -33,7 +33,6 @@ from agents.deep_forecaster.citations import (
 )
 from agents.deep_forecaster.config import COUNCIL
 from agents.deep_forecaster.consts.editorial import WORDS, Words
-from agents.deep_forecaster.consts.forecasters import FORECASTER_SOURCES
 from agents.deep_forecaster.consts.progress import VERIFY_LABEL
 from agents.deep_forecaster.models import Analysis, Ballot, Claim, Language
 from agents.deep_forecaster.render import render_numbers, render_reason
@@ -43,6 +42,7 @@ from agents.deep_forecaster.state import (
     ForecastState,
     ResearchOutcome,
 )
+from agents.web_researcher.sources import FORECASTER_SOURCES
 from models import Source
 from services.web_search import allowed_domain
 from shared.config import MAX_ANSWER_CHARS
