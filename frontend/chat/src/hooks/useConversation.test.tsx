@@ -147,7 +147,7 @@ describe("turn boundaries", () => {
     const errors = messages.filter((message) => message.role === "error");
     const assistants = messages.filter((message) => message.role === "assistant");
     // Known statuses get the translated copy, not the raw message. A 503 comes
-    // from the news search or the code sandbox, so the copy names neither.
+    // from any of several outside services, so the copy names none.
     expect(errors).toHaveLength(1);
     expect(errors[0]!.text).toBe(
       "A research service is temporarily unavailable. Please try again in a few minutes.",

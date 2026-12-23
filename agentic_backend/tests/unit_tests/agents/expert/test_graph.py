@@ -10,73 +10,33 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import StatusCode
-from pydantic import BaseModel
 
 from agents.expert import ask_expert
-from agents.expert.calculation import CalculationDecision, CalculationRequest
 from agents.expert.state import PipelineState, build_initial_pipeline_state
 from models import Candidate, Source
-from services.code_sandbox import CodeRun
-from shared.errors import (
-    CalculationFailedError,
-    LLMInvocationError,
-    NoSourcesError,
-    SandboxUnavailableError,
-)
+from shared.errors import LLMInvocationError, NoSourcesError
 from shared.frames import TokenFrame
 
 expert = importlib.import_module("agents.expert")
 graph_module: Any = importlib.import_module("agents.expert.graph")
 retrieve_module = importlib.import_module("agents.expert.nodes.search_and_fetch")
-calculation_module = importlib.import_module("agents.expert.calculation")
 llm_module = importlib.import_module("services.llm")
 
 QUESTION = "What is 2 + 3?"
-CODE = "print(2 + 3)"
-CORRECTED_CODE = "print(5)"
-NO_CODE = "null"
-SANDBOX_OK = CodeRun("ok", "5", "", 0, False, 1)
-SANDBOX_CODE_ERROR = CodeRun("error", "", "NameError: x", 1, False, 1)
-SANDBOX_TIMEOUT = CodeRun("timeout", "", "", None, False, 10_000)
-
-
-@pytest.fixture(autouse=True)
-def skip_calculation(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
-        return CalculationDecision(code=None)
-
-    monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
 
 
 class ScriptedExpert:
-    """One expert run's models and sandbox, scripted.
+    """One expert run's search, pages and answer model, scripted.
 
-    Each model is a named fake, so its span is found by name. The sandbox returns
-    or raises its outcomes in order and raises `IndexError` once they run out.
+    The model is a named fake, so its span is found by name.
     """
 
-    def __init__(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        *,
-        decision: str,
-        runs: Sequence[CodeRun | Exception] = (),
-    ) -> None:
-        self.decision_model = FakeListChatModel(
-            name="decision_model", responses=[decision]
-        )
-        self.correction_model = FakeListChatModel(
-            name="correction_model", responses=[CORRECTED_CODE]
-        )
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.answer_model = FakeListChatModel(
             name="answer_model", responses=["It is 5."]
         )
-        self.runs = list(runs)
         monkeypatch.setattr(retrieve_module, "search_allowlisted", self.search)
         monkeypatch.setattr(retrieve_module, "fetch_sources", self.fetch)
-        monkeypatch.setattr(calculation_module, "ainvoke_structured", self.structured)
-        monkeypatch.setattr(calculation_module, "run_code", self.run_code)
         monkeypatch.setattr(
             llm_module, "_build_client", lambda settings: self.answer_model
         )
@@ -87,29 +47,6 @@ class ScriptedExpert:
     async def fetch(self, items: list[Candidate], policy: Any) -> list[Source]:
         return [Source("title", "https://reuters.com/x", "2 and 3")]
 
-    async def structured(
-        self,
-        system_prompt: str,
-        messages: list[BaseMessage],
-        schema: type[BaseModel],
-        *,
-        config: RunnableConfig | None = None,
-        settings: Any = None,
-    ) -> BaseModel:
-        if schema is CalculationDecision:
-            reply = await self.decision_model.ainvoke(messages, config=config)
-            return CalculationDecision(
-                code=None if reply.text == NO_CODE else reply.text
-            )
-        reply = await self.correction_model.ainvoke(messages, config=config)
-        return CalculationRequest(code=reply.text)
-
-    async def run_code(self, code: str) -> CodeRun:
-        outcome = self.runs.pop(0)
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
 
 def parent_names(spans: Sequence[ReadableSpan]) -> dict[str, str | None]:
     """Map each span's name to its parent's name."""
@@ -118,13 +55,6 @@ def parent_names(spans: Sequence[ReadableSpan]) -> dict[str, str | None]:
         span.name: names.get(span.parent.span_id) if span.parent else None
         for span in spans
     }
-
-
-def step_names(spans: Sequence[ReadableSpan]) -> list[str]:
-    """The workflow's steps in the order they started."""
-    parents = parent_names(spans)
-    steps = [span for span in spans if parents[span.name] == "run_expert_workflow"]
-    return [span.name for span in sorted(steps, key=lambda span: span.start_time or 0)]
 
 
 def test_build_graph_returns_the_studio_export() -> None:
@@ -137,6 +67,22 @@ def test_build_graph_returns_the_studio_export() -> None:
 
     # Assert
     assert compiled is exported
+
+
+def test_the_expert_answers_straight_from_the_fetched_pages() -> None:
+    """No step between retrieval and the answer may run model-written code."""
+    # Arrange
+    compiled = expert.build_graph()
+
+    # Act
+    edges = {(edge.source, edge.target) for edge in compiled.get_graph().edges}
+
+    # Assert
+    assert edges == {
+        (START, "search_and_fetch"),
+        ("search_and_fetch", "answer"),
+        ("answer", END),
+    }
 
 
 @pytest.mark.anyio
@@ -188,7 +134,7 @@ async def test_execution_propagates_llm_failure_after_partial_tokens(
     monkeypatch.setattr(retrieve_module, "search_allowlisted", candidates)
     monkeypatch.setattr(retrieve_module, "fetch_sources", sources)
     from langchain_core.language_models import BaseChatModel
-    from langchain_core.messages import AIMessageChunk, BaseMessage
+    from langchain_core.messages import AIMessageChunk
     from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
     class FailingChatModel(BaseChatModel):
@@ -241,10 +187,10 @@ async def test_execution_propagates_llm_failure_after_partial_tokens(
 async def test_phoenix_shows_each_model_call_under_the_step_that_made_it(
     monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
 ) -> None:
-    """A Phoenix trace alone must explain a run. The decision and the calculated
-    answer were once hidden, and a model call outside its step cannot be told apart."""
+    """A Phoenix trace alone must explain a run, and a model call outside its step
+    cannot be told apart."""
     # Arrange
-    ScriptedExpert(monkeypatch, decision=CODE, runs=[SANDBOX_OK])
+    ScriptedExpert(monkeypatch)
 
     # Act
     await ask_expert(QUESTION)
@@ -253,100 +199,23 @@ async def test_phoenix_shows_each_model_call_under_the_step_that_made_it(
     parents = parent_names(phoenix_spans.get_finished_spans())
     assert {
         name: parents.get(name)
-        for name in (
-            "search_and_fetch",
-            "assess",
-            "assess_calculation",
-            "decision_model",
-            "calculate",
-            "run_calculation",
-            "answer",
-            "answer_model",
-        )
+        for name in ("search_and_fetch", "answer", "answer_model")
     } == {
         "search_and_fetch": "run_expert_workflow",
-        "assess": "run_expert_workflow",
-        "assess_calculation": "assess",
-        "decision_model": "assess",
-        "calculate": "run_expert_workflow",
-        "run_calculation": "calculate",
         "answer": "run_expert_workflow",
         "answer_model": "answer",
     }
 
 
 @pytest.mark.anyio
-async def test_phoenix_keeps_calculation_spans_without_private_payloads(
-    monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
-) -> None:
-    """Model spans aid diagnosis, but sandbox code and stderr must stay private."""
-    # Arrange
-    ScriptedExpert(monkeypatch, decision=CODE, runs=[SANDBOX_CODE_ERROR, SANDBOX_OK])
-
-    # Act
-    await ask_expert(QUESTION)
-
-    # Assert
-    spans = phoenix_spans.get_finished_spans()
-    span_names = {span.name for span in spans}
-    private_values = (CODE, SANDBOX_CODE_ERROR.stderr, CORRECTED_CODE)
-    leaked = [
-        f"{span.name}:{key}"
-        for span in spans
-        for key, value in (span.attributes or {}).items()
-        if any(private in str(value) for private in private_values)
-    ]
-    assert {"decision_model", "correction_model"} <= span_names
-    assert leaked == []
-
-
-@pytest.mark.anyio
-async def test_a_skipped_calculation_leaves_no_calculate_step(
-    monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
-) -> None:
-    """The trace shows the path the run took; a calculate step on a run that
-    never reached the sandbox would misreport it."""
-    # Arrange
-    ScriptedExpert(monkeypatch, decision=NO_CODE)
-
-    # Act
-    await ask_expert(QUESTION)
-
-    # Assert
-    assert step_names(phoenix_spans.get_finished_spans()) == [
-        "search_and_fetch",
-        "assess",
-        "answer",
-    ]
-
-
-@pytest.mark.anyio
-async def test_the_correction_call_appears_under_the_calculate_step(
-    monkeypatch: pytest.MonkeyPatch, phoenix_spans: InMemorySpanExporter
-) -> None:
-    """After a code error the trace must show the call that rewrote the code,
-    where the failed run happened, not beside the first decision."""
-    # Arrange
-    ScriptedExpert(monkeypatch, decision=CODE, runs=[SANDBOX_CODE_ERROR, SANDBOX_OK])
-
-    # Act
-    await ask_expert(QUESTION)
-
-    # Assert
-    assert parent_names(phoenix_spans.get_finished_spans())["correction_model"] == (
-        "calculate"
-    )
-
-
-@pytest.mark.anyio
-async def test_expert_keeps_calculation_state_out_of_parent_checkpoints(
+async def test_expert_keeps_page_text_out_of_parent_checkpoints(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The expert never pauses, so it need not persist generated code or sandbox results."""
+    """The expert never pauses, so it need not persist the pages it fetched."""
     # Arrange
-    ScriptedExpert(monkeypatch, decision=CODE, runs=[SANDBOX_OK])
+    ScriptedExpert(monkeypatch)
     saver = InMemorySaver()
-    config: RunnableConfig = {"configurable": {"thread_id": "expert-calculation"}}
+    config: RunnableConfig = {"configurable": {"thread_id": "expert-pages"}}
 
     async def research(state: PipelineState) -> dict[str, str]:
         result = await ask_expert(state["query"])
@@ -371,56 +240,6 @@ async def test_expert_keeps_calculation_state_out_of_parent_checkpoints(
         async for saved in saver.alist(config)
     }
     assert namespaces == {""}
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("decision", "runs", "error", "failed_span", "failed_step"),
-    [
-        (" ", [], LLMInvocationError, "assess_calculation", "assess"),
-        (
-            CODE,
-            [SANDBOX_TIMEOUT],
-            CalculationFailedError,
-            "run_calculation",
-            "calculate",
-        ),
-        (
-            CODE,
-            [SandboxUnavailableError("down")],
-            SandboxUnavailableError,
-            "run_calculation",
-            "calculate",
-        ),
-    ],
-    ids=["blank decision", "terminal sandbox job", "sandbox unavailable"],
-)
-async def test_a_failed_step_marks_its_own_spans_as_errors(
-    monkeypatch: pytest.MonkeyPatch,
-    phoenix_spans: InMemorySpanExporter,
-    decision: str,
-    runs: list[CodeRun | Exception],
-    error: type[Exception],
-    failed_span: str,
-    failed_step: str,
-) -> None:
-    """Phoenix's error view must point at the step that failed; the answer
-    step must not start after it."""
-    # Arrange
-    ScriptedExpert(monkeypatch, decision=decision, runs=runs)
-
-    # Act + Assert
-    with pytest.raises(error):
-        await ask_expert(QUESTION)
-    spans = phoenix_spans.get_finished_spans()
-    spans_by_name = {span.name: span for span in spans}
-    statuses = {name: span.status.status_code for name, span in spans_by_name.items()}
-    assert {failed_span: statuses[failed_span], failed_step: statuses[failed_step]} == {
-        failed_span: StatusCode.ERROR,
-        failed_step: StatusCode.ERROR,
-    }
-    assert spans_by_name[failed_span].events == ()
-    assert "answer" not in statuses
 
 
 class RecordingGraph:

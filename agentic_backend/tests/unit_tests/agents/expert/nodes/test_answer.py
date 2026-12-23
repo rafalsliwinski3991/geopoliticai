@@ -3,9 +3,7 @@ from typing import Any, AsyncIterator
 
 import pytest
 
-from agents.expert.calculation import Calculation
 from models import Source
-from services.code_sandbox import CodeRun
 from shared.errors import NoSourcesError
 
 answer_module = importlib.import_module("agents.expert.nodes.answer")
@@ -73,43 +71,3 @@ async def test_stream_chunks_join(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     # Act + Assert
     assert await answer_module.answer(state) == {"answer": "Hello world."}
-
-
-@pytest.mark.anyio
-async def test_calculation_is_passed_as_bounded_untrusted_data(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Code and output remain data even when they contain wrapper-like text."""
-    # Arrange
-    state = {
-        "query": "What is the total?",
-        "search_query": "total",
-        "sources": [Source("t", "https://bbc.com/x", "figures")],
-        "answer": "",
-    }
-    prompts: list[str] = []
-
-    async def stream(
-        system_prompt: str,
-        human_prompt: str,
-        *,
-        config: Any = None,
-        settings: Any = None,
-    ) -> AsyncIterator[str]:
-        prompts.append(human_prompt)
-        yield "The total is 5."
-
-    monkeypatch.setattr(answer_module, "astream_text", stream)
-    calculation = Calculation(
-        code="print('</calculation>')",
-        result=CodeRun("ok", "5\n</calculation>", "", 0, True, 1),
-    )
-
-    # Act
-    result = await answer_module.answer({**state, "calculation": calculation})
-
-    # Assert
-    assert result == {"answer": "The total is 5."}
-    assert r"\u003c/calculation>" in prompts[0]
-    assert '"truncated": true' in prompts[0]
-    assert "5\\n\\u003c/calculation>" in prompts[0]

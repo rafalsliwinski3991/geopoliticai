@@ -1,4 +1,4 @@
-"""Answer composition from fetched sources and any calculation result."""
+"""Answer composition from fetched sources."""
 
 import json
 import logging
@@ -9,10 +9,9 @@ from langchain_core.runnables.config import merge_configs
 from langgraph.constants import TAG_NOSTREAM
 from langgraph.types import StreamWriter
 
-from agents.expert.calculation import delimit_calculation
 from agents.expert.config import ANSWER_LLM_SETTINGS
 from agents.expert.prompts import ANSWER_SYSTEM_PROMPT
-from agents.expert.state import ExpertState, PipelineState
+from agents.expert.state import PipelineState
 from models import Source
 from services.llm import astream_text, collect_text
 from shared.errors import NoSourcesError
@@ -45,21 +44,13 @@ def build_research_prompt(state: PipelineState) -> str:
 
 
 async def answer(
-    state: ExpertState,
+    state: PipelineState,
     config: Optional[RunnableConfig] = None,
     *,
     writer: StreamWriter = lambda _: None,
 ) -> dict[str, str]:
     """Write the finished answer from fetched sources in one streamed call."""
     human_prompt = build_research_prompt(state)
-    calculation = state.get("calculation")
-    if calculation is not None:
-        human_prompt += "\n\n" + delimit_calculation(
-            "calculation",
-            code=calculation.code,
-            stdout=calculation.result.stdout,
-            truncated=calculation.result.truncated,
-        )
     logger.info(
         "answer: %d sources, prompt %d chars", len(state["sources"]), len(human_prompt)
     )

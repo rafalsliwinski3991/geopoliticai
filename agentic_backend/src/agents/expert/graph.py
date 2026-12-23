@@ -2,34 +2,23 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
-from agents.expert.nodes import answer, assess, calculate, search_and_fetch
-from agents.expert.state import ExpertState, PipelineState, build_initial_pipeline_state
+from agents.expert.nodes import answer, search_and_fetch
+from agents.expert.state import PipelineState, build_initial_pipeline_state
 from shared.tracing import init_tracing
 
 
-def route_after_assess(state: ExpertState) -> Literal["calculate", "answer"]:
-    """Go straight to the answer if the model did not request a calculation."""
-    return "answer" if state["code"] is None else "calculate"
-
-
 def _compile_graph() -> Any:
-    pipeline = StateGraph(
-        ExpertState, input_schema=PipelineState, output_schema=PipelineState
-    )
+    pipeline = StateGraph(PipelineState)
     pipeline.add_node("search_and_fetch", search_and_fetch)
-    pipeline.add_node("assess", assess)
-    pipeline.add_node("calculate", calculate)
     pipeline.add_node("answer", answer)
     pipeline.add_edge(START, "search_and_fetch")
-    pipeline.add_edge("search_and_fetch", "assess")
-    pipeline.add_conditional_edges("assess", route_after_assess)
-    pipeline.add_edge("calculate", "answer")
+    pipeline.add_edge("search_and_fetch", "answer")
     pipeline.add_edge("answer", END)
-    # No interrupt needs this state; generated code and sandbox output stay out of checkpoints.
+    # No interrupt needs this state; fetched page text stays out of checkpoints.
     return pipeline.compile(name="run_expert_workflow", checkpointer=False)
 
 

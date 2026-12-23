@@ -3,20 +3,15 @@ import importlib
 import json
 import os
 from collections.abc import AsyncIterator
-from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, date, datetime
-from pathlib import Path
-from unittest.mock import AsyncMock, call
 
 import httpx
 import pytest
 from langchain_core.messages import HumanMessage
 from starlette.types import Message
 
-from agents.expert import calculation
 from agents.expert.consts.sources import EXPERT_SOURCES
 from api.app import app
-from evals.helpers.graph import load_sources, replay_sources
 from loadtests.fakes import (
     ANSWER_TEXT,
     CHAT_ANSWER,
@@ -35,9 +30,7 @@ from loadtests.turns import (
     mint_token,
     parse_frame,
 )
-from services.code_sandbox import CodeRun
 from services.page_reader import _extract_page
-from shared.errors import LLMInvocationError, SandboxUnavailableError
 
 POOL = None
 DAY = date(2026, 10, 27)
@@ -257,48 +250,20 @@ async def test_each_research_turn_charges_its_own_user_one_unit() -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    "outcome",
-    [None, "error", "timeout", "unavailable", "decision-error"],
-    ids=[
-        "research",
-        "corrected-calculation",
-        "refund",
-        "sandbox-unavailable",
-        "decision-error",
-    ],
-)
+@pytest.mark.anyio
 async def test_research_reaches_asgi_send_before_the_model_finishes(
-    monkeypatch: pytest.MonkeyPatch, outcome: str | None
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Answer chunks arrive before completion without leaking intermediate payloads."""
+    """The first answer chunk must reach the browser while the model is still writing."""
     # Arrange
     answer_module = importlib.import_module("agents.expert.nodes.answer")
     release = asyncio.Event()
     waiting = asyncio.Event()
     frames: list[dict[str, object]] = []
-    code = "print(core + related)"
-    corrected = "print(3.5 + 1.5)"
     first = "The figure is "
     last = "21 [source](https://www.bbc.com/loadtest/0)."
-    query = RESEARCH_QUERY
-    replay: AbstractContextManager[None] = nullcontext()
-    if outcome == "error":
-        dataset = Path(__file__).parents[3] / "evals/datasets/expert_fixed.json"
-        case = next(
-            case["input"]
-            for case in json.loads(dataset.read_text())["cases"]
-            if case["name"] == "expert-summit-spending-disagreement"
-        )
-        recorded = load_sources(case["sources"])
-        replay = replay_sources(recorded)
-        query = f"Please research this in depth: {case['query']}"
-        last = f"5% [communiqué]({recorded[0].url})."
 
     async def stream(system: str, prompt: str, **kwargs: object) -> AsyncIterator[str]:
-        if outcome == "error":
-            assert corrected in prompt and "5.0\\nPRIVATE_STDOUT" in prompt
-            assert code not in prompt and "PRIVATE_STDERR" not in prompt
         yield first
         waiting.set()
         await release.wait()
@@ -324,7 +289,7 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
         raise AssertionError("Unexpected receive")
 
     token = mint_token(1, os.environ["JWT_SIGNING_KEY"])
-    body = [json.dumps({"query": query, "thread_id": "timed-expert"}).encode()]
+    body = [json.dumps({"query": RESEARCH_QUERY, "thread_id": "timed-expert"}).encode()]
     scope = {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.4"},
@@ -338,61 +303,17 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
             (b"content-type", b"application/json"),
         ],
     }
-    execute = AsyncMock()
-    if outcome is not None:
-        execute.return_value = CodeRun(
-            outcome, "PRIVATE_STDOUT", "PRIVATE_STDERR", 0, False, 1
-        )
-        decision = AsyncMock(return_value=calculation.CalculationDecision(code=code))
-        if outcome == "error":
-            execute.side_effect = [
-                execute.return_value,
-                CodeRun("ok", "5.0\nPRIVATE_STDOUT", "", 0, False, 1),
-            ]
-            decision.side_effect = [
-                decision.return_value,
-                calculation.CalculationRequest(code=corrected),
-            ]
-        elif outcome == "decision-error":
-            decision.side_effect = LLMInvocationError("Decision failed")
-        elif outcome == "unavailable":
-            execute.side_effect = SandboxUnavailableError("Sandbox unavailable")
-        monkeypatch.setattr(calculation, "ainvoke_structured", decision)
-    monkeypatch.setattr(calculation, "run_code", execute)
     monkeypatch.setattr(answer_module, "astream_text", stream)
 
     # Act
-    with fake_backend(LatencyProfile()) as db, replay:
+    with fake_backend(LatencyProfile()) as db:
         async with asyncio.timeout(5):
             await app(scope, receive, send)
 
     # Assert
     assert sum(db.site_used.values()) == 1
-    expected_error = {"timeout": 502, "decision-error": 502, "unavailable": 503}.get(
-        outcome or ""
-    )
-    assert sum(db.used.values()) == (0 if expected_error is not None else 1)
-    assert [frame["label"] for frame in frames if frame.get("node") == "expert"] == (
-        ["Assessing sources..."]
-        + (["Calculating..."] if outcome in {"error", "timeout", "unavailable"} else [])
-    )
+    assert sum(db.used.values()) == 1
     tokens = [str(frame["content"]) for frame in frames if frame["type"] == "token"]
-    if expected_error is not None:
-        assert tokens == []
-        assert frames[-1]["type"] == "error" and frames[-1]["status"] == expected_error
-    else:
-        assert release.is_set()
-        assert tokens == [first, last, f"\n\n---\n{ANSWER_TEXT}"]
-        assert frames[-1]["output"] == "".join(tokens)
-    assert not any(private in str(frames) for private in ("PRIVATE_", code, corrected))
-    if outcome is None:
-        execute.assert_not_awaited()
-    elif outcome == "error":
-        assert execute.await_args_list == [call(code), call(corrected)]
-        assert decision.await_count == 2
-        assert "3.5 percent" in decision.await_args_list[0].args[1][0].text
-    elif outcome == "decision-error":
-        execute.assert_not_awaited()
-        decision.assert_awaited_once()
-    else:
-        execute.assert_awaited_once_with(code)
+    assert release.is_set()
+    assert tokens == [first, last, f"\n\n---\n{ANSWER_TEXT}"]
+    assert frames[-1]["output"] == "".join(tokens)

@@ -34,16 +34,6 @@ class LLMInvocationError(PipelineError):
     status: ClassVar[int] = 502
 
 
-class CalculationFailedError(PipelineError):
-    """A sandbox job did not produce the calculation needed for the answer."""
-
-    status: ClassVar[int] = 502
-
-    def __init__(self) -> None:
-        """Report a job failure without exposing sandbox details."""
-        super().__init__("The calculation could not be completed.")
-
-
 class ResearchLimitError(PipelineError):
     """A forecast ran past a wall-time cap.
 
@@ -59,9 +49,3 @@ class QuotaExceededError(PipelineError):
     """A research turn the user's or the site's daily quota cannot pay for."""
 
     status: ClassVar[int] = 429
-
-
-class SandboxUnavailableError(PipelineError):
-    """The code sandbox could not be reached, failed internally, or answered nothing usable."""
-
-    status: ClassVar[int] = 503

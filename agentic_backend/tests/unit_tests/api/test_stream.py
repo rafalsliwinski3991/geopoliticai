@@ -9,7 +9,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from psycopg.errors import OperationalError
 
-from agents.orchestrator import build_graph, build_initial_orchestrator_state
+from agents.orchestrator import build_initial_orchestrator_state
 from agents.orchestrator.consts.progress import SEARCH_PROGRESS
 from api import quota as quota_module
 from api import rate_limit, stream
@@ -439,73 +439,6 @@ def _patch_expert_evidence_and_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.anyio
-async def test_a_depth_answer_with_a_calculation_charges_one_unit(
-    monkeypatch: pytest.MonkeyPatch,
-    client: httpx.AsyncClient,
-    quota: RecordingQuota,
-) -> None:
-    """Calculating is part of the ordinary expert turn, not a second paid turn."""
-    # Arrange
-    import importlib
-
-    from agents.expert.calculation import CalculationDecision
-    from services.code_sandbox import CodeRun
-
-    calculation = importlib.import_module("agents.expert.calculation")
-    supervisor = importlib.import_module("agents.orchestrator.nodes.supervisor")
-    query = "Give me an in-depth analysis of the spending totals."
-    code = "print(17 + 25)"
-    runs: list[str] = []
-
-    async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
-        return CalculationDecision(code=code)
-
-    async def run(code: str) -> CodeRun:
-        runs.append(code)
-        return CodeRun("ok", "42", "", 0, False, 1)
-
-    expert = AIMessage(
-        content="",
-        tool_calls=[
-            {
-                "name": "run_expert",
-                "args": {"query": query, "search_query": "spending totals"},
-                "id": "depth-answer",
-            }
-        ],
-    )
-    _patch_expert_evidence_and_answer(monkeypatch)
-    supervisor_model = ScriptedChatModel([expert])
-    footer_model = ScriptedChatModel([AIMessage("Next steps")])
-    monkeypatch.setattr(calculation, "ainvoke_structured", decide)
-    monkeypatch.setattr(calculation, "run_code", run)
-    monkeypatch.setattr(
-        supervisor, "_build_supervisor_client", lambda: supervisor_model
-    )
-    monkeypatch.setattr(supervisor, "_build_footer_client", lambda: footer_model)
-    monkeypatch.setattr(app.state, "graph", build_graph(), raising=False)
-    research_cost = 1
-    expected_answer = "Hello world.\n\n---\nNext steps"
-
-    # Act
-    response = await client.post(
-        "/api/run_pipeline/stream", json={"query": query, "thread_id": "t-1"}
-    )
-
-    # Assert
-    events = _events(response.text)
-    tokens = "".join(event["content"] for event in events if event["type"] == "token")
-    assert tokens == expected_answer
-    assert events[-1]["type"] == "result"
-    assert events[-1]["output"] == expected_answer
-    assert runs == [code]
-    assert quota.calls == [
-        ("site", DAILY_RESEARCH_TURNS_ALL_USERS, research_cost),
-        ("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, research_cost),
-    ]
-
-
 @pytest.mark.parametrize(
     ("destination", "expected"),
     [("geopolitical", "Hello world."), ("other", "Hello world.")],
@@ -526,17 +459,10 @@ async def test_astream_answer_streams_the_answer_of_either_branch(
     # Arrange
     import importlib
 
-    from agents.expert.calculation import CalculationDecision
-
-    calculation_module = importlib.import_module("agents.expert.calculation")
     supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
     graph_module = importlib.import_module("agents.orchestrator.graph")
 
-    async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
-        return CalculationDecision(code=None)
-
     _patch_expert_evidence_and_answer(monkeypatch)
-    monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
 
     calls = {
         "geopolitical": {

@@ -37,10 +37,8 @@ from langchain_core.callbacks import (
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
-from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agents.expert.calculation import CalculationDecision
 from agents.orchestrator import build_graph
 from api import quota, rate_limit, routes, stream
 from api.app import app
@@ -100,17 +98,6 @@ class FakeChatModel(BaseChatModel):
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
         """Return a copy that routes like the supervisor."""
         return self.model_copy(update={"tools_bound": True})
-
-    def with_structured_output(self, schema: Any, **kwargs: Any) -> Any:
-        """Script the expert assessment."""
-
-        async def reply(messages: list[BaseMessage]) -> CalculationDecision:
-            await asyncio.sleep(self.first_token_delay)
-            if schema is CalculationDecision:
-                return CalculationDecision(code=None)
-            raise ValueError(f"No load-test response for {schema}")
-
-        return RunnableLambda(reply)
 
     def _reply(self, messages: list[BaseMessage]) -> AIMessage:
         if not self.tools_bound:
