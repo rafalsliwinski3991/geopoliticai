@@ -20,8 +20,10 @@ from agents.orchestrator.prompts import ORCHESTRATOR_SYSTEM_PROMPT
 from agents.orchestrator.state import OrchestratorContext, OrchestratorState
 from agents.orchestrator.tools import ALL_TOOLS
 from agents.orchestrator.turn import (
+    ANSWERED,
     NEEDS_RESEARCH,
     RESEARCHED,
+    SPECIALISTS,
     find_noted,
     get_current_turn,
 )
@@ -153,10 +155,19 @@ class OrchestratorRules(AgentMiddleware[OrchestratorState, OrchestratorContext])
                 span.set_attribute("orchestrator.refused", "empty_answer")
                 raise LLMInvocationError("Model returned an empty answer.")
             messages = request.messages
-            if find_noted(messages, NEEDS_RESEARCH) - find_noted(messages, RESEARCHED):
+            researched = find_noted(messages, RESEARCHED)
+            if find_noted(messages, NEEDS_RESEARCH) - researched:
                 span.set_attribute("orchestrator.refused", "unresearched_answer")
                 raise LLMInvocationError(
                     "Model answered without the research it was told to do."
+                )
+            # Research is charged as the answer or forecast it is for, so the
+            # turn may not end without it.
+            needed = {SPECIALISTS[sources] for sources in researched}
+            if needed - find_noted(messages, ANSWERED):
+                span.set_attribute("orchestrator.refused", "unused_research")
+                raise LLMInvocationError(
+                    "Model answered without the specialist its research was for."
                 )
             span.set_attribute("orchestrator.tool", "")
         return response

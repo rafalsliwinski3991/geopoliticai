@@ -11,6 +11,8 @@ from langchain_core.messages import AnyMessage, HumanMessage, ToolMessage
 RESEARCHED = "researched"
 ANSWERED = "specialist"
 NEEDS_RESEARCH = "needs_research"
+# The specialist each source list is researched for.
+SPECIALISTS = {"news": "expert", "forecasters": "deep_forecaster"}
 
 
 def get_current_turn(messages: Sequence[AnyMessage]) -> list[AnyMessage]:

@@ -23,6 +23,7 @@ writes every final answer and streams it. Code holds these rules:
 - each specialist runs at most once per turn, `web_researcher` at most once per list;
 - a specialist without pages from its own list returns an instruction to research first, and a
   turn that then ends without that research is an error;
+- a turn that researches a list and ends without that list's specialist is an error;
 - research has caps on searches, pages, model calls, and time;
 - the quota is charged before the money is spent.
 

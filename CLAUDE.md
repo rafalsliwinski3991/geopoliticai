@@ -120,7 +120,7 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
 - Code holds these rules (`tools/reply.py`, `orchestrator/agent.py`'s `OrchestratorRules`):
   `web_researcher` runs once per source list per turn and each specialist once per turn; a
   specialist without pages of its own list returns an instruction to research first; a turn that
-  then answers without that research is an error.
+  answers without that research, or without the specialist its research was for, is an error.
 - Routing lives in `ORCHESTRATOR_SYSTEM_PROMPT`: small talk and rework of an earlier answer take no
   tool; a geopolitical question is researched on `news` and written by the `expert`; the
   `deep_forecaster` runs only on an explicit forecast request, never sticky; any language other

@@ -222,9 +222,12 @@ async def test_a_new_search_replaces_that_lists_pages_and_keeps_the_others(
         monkeypatch,
         [
             research_news(),
+            ask_expert(),
             research_forecasters(),
+            ask_forecaster(),
             AIMessage(FINAL),
             research_news(),
+            ask_expert(),
             AIMessage(FINAL),
         ],
     )
@@ -279,22 +282,44 @@ async def test_an_answer_that_skips_the_research_it_was_told_to_do_fails(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("first", "again"),
+    "replies",
     [
-        (research_news, research_news),
-        (research_forecasters, research_forecasters),
+        [research_news()],
+        [research_forecasters()],
+        [research_news(), ask_expert(), research_forecasters()],
     ],
+    ids=["news only", "forecasters only", "the second of two lists"],
+)
+async def test_an_answer_without_the_specialist_its_research_was_for_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    specialists: FakeSpecialists,
+    replies: list[AIMessage],
+) -> None:
+    """The research was charged as an answer or a forecast the user never got;
+    only an error gives that back."""
+    # Arrange
+    chat = Conversation(monkeypatch, [*replies, AIMessage("From the findings.")])
+
+    # Act + Assert
+    with pytest.raises(LLMInvocationError):
+        await chat.ask()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("research", "ask"),
+    [(research_news, ask_expert), (research_forecasters, ask_forecaster)],
     ids=["news", "forecasters"],
 )
 async def test_each_list_is_researched_once_per_turn(
     monkeypatch: pytest.MonkeyPatch,
     specialists: FakeSpecialists,
-    first: Any,
-    again: Any,
+    research: Any,
+    ask: Any,
 ) -> None:
     """A second search of the same list would pay twice for one answer."""
     # Arrange
-    chat = Conversation(monkeypatch, [first(), again(), AIMessage(FINAL)])
+    chat = Conversation(monkeypatch, [research(), research(), ask(), AIMessage(FINAL)])
 
     # Act
     await chat.ask()
@@ -337,7 +362,7 @@ async def test_only_the_first_of_two_tool_calls_in_one_reply_runs(
         ("web_researcher", {"question": "a", "sources": "news"}),
         ("web_researcher", {"question": "b", "sources": "news"}),
     )
-    chat = Conversation(monkeypatch, [both, AIMessage(FINAL)])
+    chat = Conversation(monkeypatch, [both, ask_expert(), AIMessage(FINAL)])
 
     # Act
     await chat.ask()
@@ -377,10 +402,9 @@ async def test_a_forecast_needs_the_word_the_user_asked_with(
         monkeypatch, [research_forecasters(), guessed, AIMessage(FINAL)]
     )
 
-    # Act
-    await chat.ask()
-
-    # Assert
+    # Act + Assert
+    with pytest.raises(LLMInvocationError):
+        await chat.ask()
     assert specialists.forecasts == []
 
 
