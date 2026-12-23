@@ -19,6 +19,15 @@ class _Result(BaseModel):
     value: str
 
 
+class _Item(BaseModel):
+    value: str
+    note: str | None = None
+
+
+class _Nested(BaseModel):
+    items: list[_Item]
+
+
 class _State(TypedDict):
     value: str
 
@@ -109,6 +118,51 @@ async def test_ainvoke_structured_is_tagged_nostream(
     ]
 
     assert control_frames
+
+
+@pytest.mark.anyio
+async def test_a_structured_request_closes_every_object_in_its_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenAI's strict mode refuses a schema with one open nested object, which
+    failed every forecast while the flat test schemas passed."""
+    # Arrange
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    model = llm.build_openrouter_model(LLMSettings(model="openai/gpt-5.4-mini"))
+    requests: list[dict[str, Any]] = []
+
+    async def reply(**kwargs: Any) -> dict[str, Any]:
+        requests.append(kwargs)
+        return {
+            "id": "gen-1",
+            "model": "openai/gpt-5.4-mini",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": '{"items": [{"value": "a", "note": null}]}',
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(model.client.chat, "send_async", reply)
+    monkeypatch.setattr(llm, "build_openrouter_model", lambda settings: model)
+
+    # Act
+    result = await llm.ainvoke_structured("system", [], _Nested)
+
+    # Assert
+    sent = requests[0]["response_format"]["json_schema"]
+    item = sent["schema"]["properties"]["items"]["items"]
+    assert sent["name"] == "_Nested"
+    assert sent["strict"] is True
+    assert sent["schema"]["additionalProperties"] is False
+    assert item["additionalProperties"] is False
+    assert item["required"] == ["value", "note"]
+    assert result == _Nested(items=[_Item(value="a")])
 
 
 def test_the_openrouter_model_bounds_each_call_in_milliseconds(

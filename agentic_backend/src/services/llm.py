@@ -7,9 +7,10 @@ from typing import TypeVar
 
 from langchain_core.messages import BaseMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
+from langchain_core.utils.function_calling import convert_to_json_schema
 from langchain_openrouter import ChatOpenRouter
 from langgraph.constants import TAG_NOSTREAM
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from shared.config import DEFAULT_LLM_SETTINGS, LOG_THREAD_ID, LLMSettings
 from shared.errors import LLMInvocationError
@@ -55,15 +56,22 @@ async def ainvoke_structured(
 ) -> SchemaT:
     """Return one schema-validated object from a model call that is never streamed."""
     payload = [SystemMessage(system_prompt), *messages]
+    # `ChatOpenRouter` leaves nested objects open even with `strict=True`, which
+    # OpenAI refuses, so the schema is closed here (probed 2026-12-23).
     chain = (
         build_openrouter_model(settings)
-        .with_structured_output(schema, method="json_schema", strict=True)
+        .with_structured_output(
+            convert_to_json_schema(schema, strict=True),
+            method="json_schema",
+            strict=True,
+        )
         .with_config(tags=[TAG_NOSTREAM])
     )
     try:
-        result = await chain.ainvoke(payload, config=config)
+        return schema.model_validate(await chain.ainvoke(payload, config=config))
+    except ValidationError as exc:
+        raise LLMInvocationError(
+            "Structured model call returned no usable object."
+        ) from exc
     except Exception as exc:  # noqa: BLE001 - single provider boundary
         raise LLMInvocationError("Structured model call failed.") from exc
-    if not isinstance(result, schema):
-        raise LLMInvocationError("Structured model call returned no usable object.")
-    return result
