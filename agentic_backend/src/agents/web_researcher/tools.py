@@ -344,7 +344,11 @@ def build_tools(run: ResearchRun) -> list[BaseTool]:
         async with run.lock_for(url):
             source = run.pages.get(url)
             if source is not None:
-                return _shown(source, MAX_SHOWN_CHARS), "already_read", True
+                return (
+                    _shown(source, MAX_SHOWN_CHARS),
+                    "already_read",
+                    len(source.text) > MAX_SHOWN_CHARS,
+                )
             if run.room_left() <= 0:
                 return _annotate(url, NO_SOURCES_LEFT_MESSAGE), "no_room", False
             run.reserved += 1

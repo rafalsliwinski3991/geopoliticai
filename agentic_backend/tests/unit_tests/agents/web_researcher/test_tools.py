@@ -890,6 +890,36 @@ async def test_a_read_batch_span_records_each_outcome(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("chars", "cut"),
+    [(MAX_SHOWN_CHARS, 0), (MAX_SHOWN_CHARS + 1, 1)],
+    ids=["exactly the limit", "one over"],
+)
+async def test_a_page_read_again_counts_as_cut_only_when_it_is(
+    tools: dict[str, BaseTool],
+    run: ResearchRun,
+    captured_spans: InMemorySpanExporter,
+    chars: int,
+    cut: int,
+) -> None:
+    """`read.cut` says how often the model saw part of a page; every repeated
+    read used to count."""
+    # Arrange
+    url = "https://carnegieendowment.org/a"
+    run.candidates[url] = _candidate(url)
+    run.pages[url] = Source(title="t", url=url, text="x" * chars)
+
+    # Act
+    await tools["read"].ainvoke({"urls": [url]})
+
+    # Assert
+    (span,) = [s for s in captured_spans.get_finished_spans() if s.name == "read_batch"]
+    assert span.attributes is not None
+    assert span.attributes["read.already_read"] == 1
+    assert span.attributes["read.cut"] == cut
+
+
+@pytest.mark.anyio
 async def test_a_mixed_batch_renders_each_querys_own_block(
     tools: dict[str, BaseTool], run: ResearchRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:
