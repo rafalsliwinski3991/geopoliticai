@@ -42,6 +42,7 @@ def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
         "written in English",
         "Copy every markdown link exactly",
         "keep every claim, verdict, vote count",
+        "copied from its first line to its last",
         "merely asks about the future",
         "Examples (the entities are made up",
         "Only rules 1 and 8 override this",
