@@ -8,11 +8,15 @@ import pytest
 
 from evals.judges.shared import (
     build_outcome_judge,
+    cites_only_read_pages,
+    find_written_urls,
     finished_or_outside,
     matches_expected,
     render_cited_sources,
     skip_unless_finished,
     urls_from_sources,
+    view_findings_support,
+    view_findings_urls,
 )
 
 
@@ -194,3 +198,72 @@ def test_the_outcome_judge_skips_an_output_without_a_finish_flag() -> None:
     variables = judge.view({}, {}, {})
     # Assert
     assert variables is None
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "The talks stalled: https://news.example/a.",
+        "The talks stalled (https://news.example/a).",
+        "The talks stalled [report](https://news.example/a).",
+        "- The talks stalled. **https://news.example/a**",
+    ],
+    ids=["bare", "in brackets", "markdown link", "bold"],
+)
+def test_a_url_is_found_however_the_findings_write_it(written: str) -> None:
+    """The researcher's prompt asks for "the exact URL", not for a link."""
+    # Act
+    urls = find_written_urls(written)
+
+    # Assert
+    assert urls == {"https://news.example/a"}
+
+
+@pytest.mark.parametrize(
+    ("findings", "passes"),
+    [
+        ("Stalled: https://news.example/a", True),
+        ("Stalled: https://news.example/a https://news.example/unread", False),
+        ("Stalled.", False),
+    ],
+    ids=["a page it read", "also a page it did not read", "no page"],
+)
+def test_findings_may_cite_only_pages_the_run_read(findings: str, passes: bool) -> None:
+    """A URL from the search results was never checked against its page."""
+    # Arrange
+    page = {"title": "Report", "url": "https://news.example/a", "text": "page text"}
+    output = {"findings": findings, "sources": [page]}
+
+    # Act
+    verdict = cites_only_read_pages(view_findings_urls({}, output, {}))
+
+    # Assert
+    assert verdict is passes
+
+
+@pytest.mark.parametrize(
+    ("findings", "sources"),
+    [
+        (
+            "Stalled: https://news.example/a",
+            "SOURCE https://news.example/a\nReport\npage text",
+        ),
+        ("Stalled.", "(the findings cite no page the run read)"),
+    ],
+    ids=["cites one of two", "cites none"],
+)
+def test_findings_are_graded_against_the_pages_they_cite(
+    findings: str, sources: str
+) -> None:
+    """A page the findings do not cite would let an unsupported point pass."""
+    # Arrange
+    pages = [
+        {"title": "Report", "url": "https://news.example/a", "text": "page text"},
+        {"title": "Other", "url": "https://news.example/b", "text": "other text"},
+    ]
+
+    # Act
+    view = view_findings_support({}, {"findings": findings, "sources": pages}, {})
+
+    # Assert
+    assert view == {"answer": findings, "sources": sources}

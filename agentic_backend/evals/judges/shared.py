@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from functools import wraps
 from typing import Any
@@ -31,6 +32,11 @@ Choose exactly one label:
 Give a concise evidence-based explanation naming any unsupported claim.
 """
 
+# Findings write a page's URL bare or as a link target, so a URL runs to the next
+# character that cannot be in one, less the punctuation of the sentence around it.
+WRITTEN_URL = re.compile(r"https?://[^\s<>\[\]\"'`|;]+")
+URL_TRAILING = ".,:!?*)"
+
 
 def urls_from_sources(variables: dict[str, Any]) -> bool:
     """Pass when the answer links, and only to the run's sources (expert rule 1)."""
@@ -51,6 +57,43 @@ def render_cited_sources(sources: Sequence[Mapping[str, Any]], answer: str) -> s
         for source in sources
         if source["url"] in cited
     )
+
+
+def find_written_urls(findings: str) -> set[str]:
+    """Return every URL the findings write, bare or as a markdown link."""
+    return {url.rstrip(URL_TRAILING) for url in WRITTEN_URL.findall(findings)}
+
+
+def view_findings_urls(
+    input: dict[str, Any], output: dict[str, Any], expected: dict[str, Any]
+) -> dict[str, Any]:
+    """Return the URLs the findings write and the URLs of the pages read."""
+    return {
+        "cited": find_written_urls(output["findings"]),
+        "read": {source["url"].rstrip(URL_TRAILING) for source in output["sources"]},
+    }
+
+
+def cites_only_read_pages(variables: dict[str, Any]) -> bool:
+    """Pass when the findings cite a page, and only pages the run read."""
+    return bool(variables["cited"]) and variables["cited"] <= variables["read"]
+
+
+def view_findings_support(
+    input: dict[str, Any], output: dict[str, Any], expected: dict[str, Any]
+) -> dict[str, Any]:
+    """Return the findings and the text of the pages they cite, for `FAITHFUL_PROMPT`."""
+    cited = find_written_urls(output["findings"])
+    links = " ".join(
+        f"[page]({source['url']})"
+        for source in output["sources"]
+        if source["url"].rstrip(URL_TRAILING) in cited
+    )
+    return {
+        "answer": output["findings"],
+        "sources": render_cited_sources(output["sources"], links)
+        or "(the findings cite no page the run read)",
+    }
 
 
 def finished_or_outside(variables: dict[str, Any]) -> bool:

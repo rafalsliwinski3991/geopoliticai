@@ -11,12 +11,14 @@ from unittest.mock import patch
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 
+from agents.web_researcher.consts.forecasters import FORECASTERS
 from agents.web_researcher.state import Research
-from models import Source
+from models import Candidate, Source, SourcePolicy
 
 # Each tool module imports the work it calls by name, so that is where it is
 # patched. The package's attribute of the same name is the tool itself.
 TOOLS_MODULE = "agents.orchestrator.tools"
+RESEARCHER_TOOLS_MODULE = "agents.web_researcher.tools"
 # The two roles a dataset conversation may hold, and the message each becomes.
 MESSAGE_TYPES: dict[str, type[HumanMessage] | type[AIMessage]] = {
     "user": HumanMessage,
@@ -123,6 +125,35 @@ def record_specialists(
         for module, name, stub in stubs:
             target = importlib.import_module(f"{TOOLS_MODULE}.{module}")
             stack.enter_context(patch.object(target, name, stub))
+        yield
+
+
+@contextmanager
+def replay_web(pages: Sequence[Source], searched: set[str]) -> Iterator[None]:
+    """Stand in for Brave and the page fetches: every search finds all of `pages`.
+
+    `searched` gets the id of each forecaster whose sites were searched.
+    """
+    pages_by_url = {page.url: page for page in pages}
+
+    async def search_allowlisted(query: str, policy: SourcePolicy) -> list[Candidate]:
+        searched.update(
+            forecaster.id
+            for forecaster in FORECASTERS
+            if forecaster.domains == policy.allowed_domains
+        )
+        return [Candidate(page.title, page.url, "recorded.example") for page in pages]
+
+    async def fetch_sources(
+        candidates: Sequence[Candidate], policy: SourcePolicy
+    ) -> list[Source]:
+        return [pages_by_url[candidate.url] for candidate in candidates]
+
+    target = importlib.import_module(RESEARCHER_TOOLS_MODULE)
+    with (
+        patch.object(target, "search_allowlisted", search_allowlisted),
+        patch.object(target, "fetch_sources", fetch_sources),
+    ):
         yield
 
 

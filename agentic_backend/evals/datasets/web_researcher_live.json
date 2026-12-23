@@ -1,0 +1,37 @@
+{
+ "description": "The researcher, live on Brave and today's pages, on both source lists. No expected answer: judges check that the run finished, that the findings cite only pages it read and are backed by them, and that the pages cover the question for the right period.",
+ "cases": [
+  {
+   "name": "web-researcher-live-hague-summit",
+   "description": "A settled past event that several outlets on the news list covered.",
+   "input": {
+    "query": "What did NATO leaders agree on defence spending at the June 2025 summit in The Hague?",
+    "source_list": "news"
+   }
+  },
+  {
+   "name": "web-researcher-live-this-year",
+   "description": "'This year' has a meaning only for a researcher that knows today's date; pages from the year the model was trained fail.",
+   "input": {
+    "query": "What sanctions has the EU adopted against Russia this year?",
+    "source_list": "news"
+   }
+  },
+  {
+   "name": "web-researcher-live-two-sided-dispute",
+   "description": "A dispute with two positions, so one outlet's account is not enough.",
+   "input": {
+    "query": "What are the positions of Egypt and Ethiopia on the Grand Ethiopian Renaissance Dam?",
+    "source_list": "news"
+   }
+  },
+  {
+   "name": "web-researcher-live-forecasters-taiwan",
+   "description": "The forecasters list: the researcher must choose who covers East Asia and find their own writing.",
+   "input": {
+    "query": "Will China impose a naval blockade on Taiwan before 2028?",
+    "source_list": "forecasters"
+   }
+  }
+ ]
+}
