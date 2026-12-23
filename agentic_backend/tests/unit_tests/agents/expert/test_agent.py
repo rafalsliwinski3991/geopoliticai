@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pytest
@@ -59,6 +60,23 @@ def test_the_question_comes_after_the_pages() -> None:
 
     # Assert
     assert prompt.index(PAGE.text) < prompt.index(QUESTION)
+
+
+def test_the_expert_is_told_todays_date_after_the_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without it "this year" in a question means the year the model was trained.
+    Before the pages it would end the cached prefix every midnight."""
+    # Arrange
+    monkeypatch.setattr(agent_module, "get_utc_today", lambda: date(2026, 12, 23))
+
+    # Act
+    prompt = build_expert_prompt(QUESTION, [PAGE])
+
+    # Assert
+    assert prompt.endswith(
+        "</SOURCE>\n\nToday is 2026-12-23.\n\nQuestion: What is happening in Sudan?"
+    )
 
 
 def test_each_page_is_one_record_with_the_url_to_cite() -> None:

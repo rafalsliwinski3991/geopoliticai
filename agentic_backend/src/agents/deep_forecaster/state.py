@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date
 
 from langgraph.types import StreamWriter
 from typing_extensions import NotRequired, TypedDict
@@ -22,14 +22,10 @@ from typing_extensions import NotRequired, TypedDict
 from agents.deep_forecaster.consts.progress import PROGRESS_NODE
 from agents.deep_forecaster.models import Analysis, Ballot, Claim, Language, Verdict
 from models import Source
+from shared.clock import get_utc_today
 from shared.frames import ProgressFrame
 
 logger = logging.getLogger(__name__)
-
-
-def _utc_today() -> date:
-    """Return today's date in UTC, the day a forecast is made."""
-    return datetime.now(UTC).date()
 
 
 @dataclass(frozen=True)
@@ -92,7 +88,7 @@ class ForecastRun:
     """
 
     step: str = ""
-    today: date = field(default_factory=_utc_today)
+    today: date = field(default_factory=get_utc_today)
 
     def enter(self, label: str, writer: StreamWriter) -> None:
         """Record the step `label` names, log it, and announce it; `label` is a progress const."""

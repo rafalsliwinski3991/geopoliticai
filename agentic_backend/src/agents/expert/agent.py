@@ -16,6 +16,7 @@ from agents.expert.config import EXPERT_LLM_SETTINGS
 from agents.expert.prompts import ANSWER_SYSTEM_PROMPT
 from models import Source
 from services.llm import build_openrouter_model, require_finished
+from shared.clock import get_utc_today
 from shared.errors import LLMInvocationError, NoSourcesError
 from shared.tracing import start_span
 
@@ -42,7 +43,10 @@ def render_pages(pages: list[Source]) -> str:
 
 def build_expert_prompt(question: str, pages: list[Source]) -> str:
     """Put the pages first and the question last, so follow-ups reuse the cache."""
-    return f"Source documents:\n\n{render_pages(pages)}\n\nQuestion: {question}"
+    return (
+        f"Source documents:\n\n{render_pages(pages)}\n\n"
+        f"Today is {get_utc_today().isoformat()}.\n\nQuestion: {question}"
+    )
 
 
 async def write_expert_answer(question: str, pages: list[Source]) -> str:

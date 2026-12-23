@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from datetime import date
 from typing import Any
 
 import pytest
@@ -246,6 +247,27 @@ async def test_a_researcher_that_stops_before_reading_is_sent_back_to_read(
         s for s in phoenix_spans.get_finished_spans() if s.name == "web_research"
     ]
     assert dict(span.attributes or {})["research.sent_back_to_read"] is True
+
+
+@pytest.mark.anyio
+async def test_the_researcher_is_told_todays_date(
+    monkeypatch: pytest.MonkeyPatch, web: FakeWeb
+) -> None:
+    """A model guesses the year from its training data, so "this year" searched
+    for the wrong one. The date is in the message, not in the cached prompt."""
+    # Arrange
+    monkeypatch.setattr(graph_module, "get_utc_today", lambda: date(2026, 12, 23))
+    model = script(
+        monkeypatch, [search(["Sudan talks"]), read([PAGE], 1), AIMessage(FINDINGS)]
+    )
+
+    # Act
+    await research_web(QUESTION, "news", lambda _: None)
+
+    # Assert
+    system, asked = model.prompts[0]
+    assert asked.text == "Today is 2026-12-23.\n\nWhat is happening in Sudan?"
+    assert "2026-12-23" not in system.text
 
 
 @pytest.mark.anyio

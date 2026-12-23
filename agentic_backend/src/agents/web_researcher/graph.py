@@ -24,6 +24,7 @@ from agents.web_researcher.prompts import SYSTEM_PROMPTS
 from agents.web_researcher.state import Research, ResearchRun
 from agents.web_researcher.tools import build_tools
 from services.llm import build_openrouter_model, require_finished
+from shared.clock import get_utc_today
 from shared.errors import LLMInvocationError, NoSourcesError, SearchUnavailableError
 from shared.tracing import start_span
 
@@ -92,10 +93,12 @@ async def _run_agent(run: ResearchRun, question: str) -> tuple[str, str]:
 
     A run a limit ends has no findings, only the pages its tools recorded.
     """
+    # In the message, so the system prompt stays the same and cached.
+    message = f"Today is {get_utc_today().isoformat()}.\n\n{question}"
     try:
         result, timed_out = await invoke_capped(
             build_agent(run),
-            {"messages": [HumanMessage(question)]},
+            {"messages": [HumanMessage(message)]},
             limit_seconds=run.limits.wall_seconds,
             failure=RESEARCH_FAILED_MESSAGE,
         )
