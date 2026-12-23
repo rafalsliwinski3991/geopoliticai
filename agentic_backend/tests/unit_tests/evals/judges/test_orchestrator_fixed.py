@@ -152,9 +152,9 @@ def test_an_answer_relayed_unchanged_keeps_its_links(
     "answer",
     [
         EXPERT_ANSWER.replace(
-            "https://recorded.example/dispute", "https://other.example/"
+            "https://recorded.example/decided", "https://other.example/"
         ),
-        EXPERT_ANSWER.split(" A second outlet")[0],
+        EXPERT_ANSWER.split(" The other reports")[0],
         "",
     ],
     ids=["changed", "dropped", "no answer"],

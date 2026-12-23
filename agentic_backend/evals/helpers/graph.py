@@ -24,10 +24,12 @@ MESSAGE_TYPES: dict[str, type[HumanMessage] | type[AIMessage]] = {
 }
 # What the stand-in specialists answer. The supervisor rewrites these, and the
 # eval checks that their links and vote counts reach the final answer.
+# It names the question, or the supervisor rightly refuses to cite off-topic text.
 EXPERT_ANSWER = (
-    "Defence spending rose this year "
-    "[Recorded outlet](https://recorded.example/spending). A second outlet disputes "
-    "the figure [Another outlet](https://recorded.example/dispute)."
+    "Two outlets address the question “{question}” and disagree. One reports that "
+    "the matter is still open "
+    "[Recorded outlet](https://recorded.example/open). The other reports that a "
+    "decision has already been taken [Another outlet](https://recorded.example/decided)."
 )
 _VOTES = (
     ("ACCEPTED", "5 of 7 voted for, 1 against, 1 unsure.", "ffffauf"),
@@ -94,7 +96,7 @@ def record_specialists(asked: dict[str, str]) -> Iterator[None]:
 
     async def write_expert_answer(question: str, pages: list[Source]) -> str:
         asked["expert"] = question
-        return EXPERT_ANSWER
+        return EXPERT_ANSWER.format(question=question)
 
     async def forecast(question: str, pages: list[Source], research: Any) -> str:
         asked["deep_forecaster"] = question

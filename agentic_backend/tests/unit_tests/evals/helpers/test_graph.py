@@ -46,6 +46,21 @@ async def test_recorded_specialists_keep_each_question_and_do_no_work() -> None:
     assert asked == {"news": "english", "expert": "asked"}
 
 
+@pytest.mark.anyio
+async def test_the_recorded_expert_answers_the_question_it_was_given() -> None:
+    """Off-topic material made the supervisor refuse to cite it, which the link
+    check then read as lost links."""
+    # Arrange
+    question = "What sanctions has the EU imposed on Iran?"
+
+    # Act
+    with record_specialists({}):
+        answer = await expert_tool.write_expert_answer(question, [])
+
+    # Assert
+    assert question in answer
+
+
 def test_load_sources_reads_an_optional_author() -> None:
     # Act
     sources = load_sources(
