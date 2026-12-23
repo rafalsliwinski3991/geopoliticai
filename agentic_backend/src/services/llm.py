@@ -11,7 +11,7 @@ from langchain_openrouter import ChatOpenRouter
 from langgraph.constants import TAG_NOSTREAM
 from pydantic import BaseModel
 
-from shared.config import DEFAULT_LLM_SETTINGS, LLMSettings
+from shared.config import DEFAULT_LLM_SETTINGS, LOG_THREAD_ID, LLMSettings
 from shared.errors import LLMInvocationError
 
 DEFAULT_MAX_RETRIES = 2
@@ -28,6 +28,8 @@ def build_openrouter_model(
     provider's cache-write count (probed 2026-12-23). Its timeout is in
     milliseconds. Only a `user_facing` model's tokens reach a
     `stream_mode="messages"` consumer; every other is tagged `TAG_NOSTREAM`.
+    Inside a request, the thread id is the `session_id`, which keeps the
+    conversation on the provider that holds its cached prompts.
     """
     return ChatOpenRouter(
         model=settings.model,
@@ -39,6 +41,7 @@ def build_openrouter_model(
         if settings.reasoning_effort
         else None,
         tags=[] if user_facing else [TAG_NOSTREAM],
+        session_id=LOG_THREAD_ID.get(),
     )
 
 

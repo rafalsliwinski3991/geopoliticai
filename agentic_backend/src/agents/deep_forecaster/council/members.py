@@ -54,6 +54,7 @@ from agents.deep_forecaster.prompts import (
 )
 from agents.deep_forecaster.render import render_ballot
 from services.llm import DEFAULT_MAX_RETRIES
+from shared.config import LOG_THREAD_ID
 from shared.errors import LLMInvocationError
 from shared.tracing import start_span
 
@@ -133,6 +134,7 @@ def member_client(
     OpenRouter's non-OpenAI upstreams have been reported to reject (framework
     review).
     """
+    session_id = LOG_THREAD_ID.get()
     return ChatOpenAI(
         model=model,
         max_completion_tokens=MEMBER_MAX_OUTPUT_TOKENS,
@@ -143,6 +145,7 @@ def member_client(
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
         disabled_params={"parallel_tool_calls": None},
+        extra_body={"session_id": session_id} if session_id else None,
     )
 
 

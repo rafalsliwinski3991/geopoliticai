@@ -57,7 +57,8 @@ LOG_FORMAT = (
     "[thread=%(thread_id)s user=%(user_id)s] %(message)s"
 )
 LOG_UNBOUND = "-"
-# Set once per request in api/stream.py; read by LogContextFilter on every record.
+# Set once per request in api/stream.py; read by LogContextFilter on every record,
+# and by the model builders as the conversation's `session_id`.
 LOG_THREAD_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "log_thread_id", default=None
 )
