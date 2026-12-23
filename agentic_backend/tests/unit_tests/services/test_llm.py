@@ -257,6 +257,22 @@ def test_the_openrouter_model_bounds_each_call_in_milliseconds(
     assert model.request_timeout == 60_000
 
 
+def test_the_openrouter_model_stops_retrying_after_150_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`ChatOpenRouter` reads `max_retries` as 150-second windows, so two meant
+    five minutes of silence for a user when a provider was down."""
+    # Arrange
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    # Act
+    model = llm.build_openrouter_model(LLMSettings(model="openai/gpt-6-luna"))
+
+    # Assert
+    retries = model.client.sdk_configuration.retry_config
+    assert retries.backoff.max_elapsed_time == 150_000
+
+
 def test_the_openrouter_models_tokens_never_reach_the_answer_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

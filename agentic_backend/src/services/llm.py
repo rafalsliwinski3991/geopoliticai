@@ -16,7 +16,9 @@ from pydantic import BaseModel, ValidationError
 from shared.config import DEFAULT_LLM_SETTINGS, LOG_THREAD_ID, LLMSettings
 from shared.errors import LLMInvocationError
 
-DEFAULT_MAX_RETRIES = 2
+# `ChatOpenRouter` counts `max_retries` in 150-second windows of retrying, not in
+# attempts.
+RETRY_WINDOWS = 1
 # The `finish_reason`s OpenRouter gives a reply the model did not finish.
 CUT_OFF_REASONS = frozenset({"length", "error", "content_filter"})
 
@@ -40,7 +42,7 @@ def build_openrouter_model(
         temperature=settings.temperature,
         max_completion_tokens=settings.max_output_tokens,
         timeout=int(settings.timeout_seconds * 1000),
-        max_retries=DEFAULT_MAX_RETRIES,
+        max_retries=RETRY_WINDOWS,
         reasoning={"effort": settings.reasoning_effort}
         if settings.reasoning_effort
         else None,

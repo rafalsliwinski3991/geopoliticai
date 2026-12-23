@@ -18,9 +18,13 @@ from pydantic import ValidationError
 
 import agents.deep_forecaster.config as config
 from agents.deep_forecaster.config import COUNCIL, LIMITS
-from agents.deep_forecaster.council.members import _cast, convene, member_client
+from agents.deep_forecaster.council.members import (
+    MEMBER_MAX_RETRIES,
+    _cast,
+    convene,
+    member_client,
+)
 from agents.deep_forecaster.models import Ballot, Vote
-from services.llm import DEFAULT_MAX_RETRIES
 from shared.errors import LLMInvocationError
 from unit_tests.agents.deep_forecaster.conftest import (
     HANG,
@@ -821,7 +825,7 @@ class TestCast:
         assert isinstance(result, Ballot)
         assert result.votes[0].claim == 1
         assert attempts == 1
-        assert set(calls) == {(seat.model, DEFAULT_MAX_RETRIES)}
+        assert set(calls) == {(seat.model, MEMBER_MAX_RETRIES)}
         assert "voted via" in caplog.text and seat.model in caplog.text
 
     @pytest.mark.anyio
@@ -855,7 +859,7 @@ class TestCast:
         # Assert
         assert isinstance(result, council_module.NoBallot)
         assert attempts == attempts_expected
-        assert set(calls) == {(seat.model, DEFAULT_MAX_RETRIES)}
+        assert set(calls) == {(seat.model, MEMBER_MAX_RETRIES)}
         assert f"{seat.model}: " in caplog.text and "dropped" in caplog.text
 
     @pytest.mark.anyio

@@ -53,12 +53,13 @@ from agents.deep_forecaster.prompts import (
     REASK_PROMPT,
 )
 from agents.deep_forecaster.render import render_ballot
-from services.llm import DEFAULT_MAX_RETRIES
 from shared.config import LOG_THREAD_ID
 from shared.errors import LLMInvocationError
 from shared.tracing import start_span
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+# The openai SDK's retries of one ballot request.
+MEMBER_MAX_RETRIES = 2
 MEMBER_TIME_LIMIT = "the member's time limit"
 NO_BALLOT = "it returned no ballot"
 UNREADABLE_BALLOT = "its ballot tool call could not be read"
@@ -120,7 +121,7 @@ class QuorumError(LLMInvocationError):
 
 
 def member_client(
-    seat: Seat, model: str, *, max_retries: int = DEFAULT_MAX_RETRIES
+    seat: Seat, model: str, *, max_retries: int = MEMBER_MAX_RETRIES
 ) -> ChatOpenAI:
     """Return an OpenRouter chat client for `model` on `seat`; built per call.
 
@@ -347,7 +348,7 @@ async def _attempt(
     try:
         async with asyncio.timeout(LIMITS.member_seconds):
             answer = await member_model(
-                seat, seat.model, max_retries=DEFAULT_MAX_RETRIES
+                seat, seat.model, max_retries=MEMBER_MAX_RETRIES
             ).ainvoke(messages)
     except TimeoutError:
         return NoBallot(MEMBER_TIME_LIMIT, fault="provider")
