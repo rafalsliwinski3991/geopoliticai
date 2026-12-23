@@ -151,6 +151,28 @@ class LandingPageTests(SimpleTestCase):
         )
 
 
+    def test_no_report_is_advertised(self) -> None:
+        """The reporter was removed, so the page must not offer one."""
+        # Arrange
+        # Act
+        response = self.client.get("/")
+
+        # Assert
+        self.assertNotContains(response, "A report stops and asks")
+        self.assertNotContains(response, "written report")
+
+    def test_the_research_budget_shown_is_the_new_one(self) -> None:
+        """The page states how much one question reads."""
+        # Arrange
+        # Act
+        response = self.client.get("/")
+
+        # Assert
+        self.assertContains(
+            response, "Up to four searches and sixteen pages read per question"
+        )
+
+
 class LandingRoutingTests(SimpleTestCase):
     # Arrange
     # Act

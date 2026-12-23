@@ -62,10 +62,34 @@ class PrivacyPageTests(TestCase):
             'why, for how long, who receives it, and your rights under the GDPR.">',
             html=True,
         )
-        self.assertContains(response, "Last updated 3 November 2026.")
-        self.assertContains(response, "OpenRouter")
-        self.assertContains(response, "a paid model in place of a free one")
+        self.assertContains(response, "Last updated 23 December 2026.")
         self.assertContains(response, "uodo.gov.pl")
+
+
+    def test_privacy_says_every_message_goes_through_openrouter(self) -> None:
+        """All model calls moved to OpenRouter, so a notice that names it only
+        for forecasts hides where an ordinary question goes."""
+        # Arrange
+        # Act
+        response = self.client.get("/privacy/")
+
+        # Assert
+        self.assertContains(
+            response, "OpenRouter</strong> (model routing service, United States)"
+        )
+        self.assertContains(response, "receives every message you send")
+        self.assertNotContains(response, "OpenAI</strong> (language model provider)")
+        self.assertNotContains(response, "free models")
+
+    def test_privacy_says_old_uploads_survive_only_in_backups(self) -> None:
+        """Uploads were removed and their table dropped; backups still hold copies."""
+        # Arrange
+        # Act
+        response = self.client.get("/privacy/")
+
+        # Assert
+        self.assertContains(response, "We no longer accept file uploads.")
+        self.assertNotContains(response, "if you attach a PDF or text file")
 
 
 class LegalLinkingTests(TestCase):

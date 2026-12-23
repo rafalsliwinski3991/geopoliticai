@@ -1,7 +1,7 @@
 # 2. The expert is a model-driven tool loop
 
 **Date:** 2026-12-12
-**Status:** Accepted (not yet implemented)
+**Status:** Superseded by [ADR 3](0003-supervisor-researches-before-a-specialist.md)
 **Source:** `docs/brainstorming/2026Dec12_brainstorm_v1_expert-v2-create-agent.md`, Q1, Q7, Q8
 
 ## Context

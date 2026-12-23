@@ -27,46 +27,19 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
   (needs a Postgres with pgvector, migrated by `make migrate-web` and `make migrate-agentic`), and `make loadtest`
   (the API against faked providers; README, "Load tests").
 - From the root: `make test-web-backend` (needs the dev Postgres), `make test-web-integration`,
-  `make migrate-web`, `make migrate-agentic`, `make e2e-user`, `make logs-SERVICE`,
-  `make test-mcp-server`; `make help` lists the rest.
-- From `mcp_server/`: `uv sync --locked --dev`, `uv run pytest`, `uv run ruff check .`,
-  `uv run ruff format --check .`, and `uv run mypy --strict src` (CI runs neither of the last two).
-  Its container tests (`tests/container_tests/`) run only inside the image, and its peer tests
-  (`tests/peer_tests/`) call the started runtime image from a second container, from the root:
-
-  ```bash
-  docker build --target test -t mcp-server-test mcp_server
-  docker build -t mcp-server-runtime mcp_server
-  docker network create --internal sandbox-test || true
-  flags=(--read-only --init
-    --tmpfs /dev/shm:size=1m,mode=0755
-    --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add KILL
-    --security-opt no-new-privileges:true
-    --sysctl fs.mqueue.queues_max=0 --sysctl kernel.shmmni=0 --sysctl kernel.msgmni=0 --sysctl "kernel.sem=0 0 0 0"
-    --network sandbox-test --memory 384m --memory-swap 384m --cpus 1 --pids-limit 256)
-  docker run --rm "${flags[@]}" mcp-server-test
-  docker run -d --name sandbox-server --network-alias mcp-server "${flags[@]}" mcp-server-runtime
-  docker run --rm --network sandbox-test mcp-server-test .venv/bin/pytest tests/peer_tests
-  docker rm -f sandbox-server
-  ```
+  `make migrate-web`, `make migrate-agentic`, `make e2e-user`, `make logs-SERVICE`; `make help`
+  lists the rest.
 - CI (`tests.yml`) also runs `uv run python manage.py test --exclude-tag=integration` in
   `web_backend/`, `npm ci && npm test && npm run build` in `frontend/chat/`, and, from the root,
   `uvx ruff check deploy/ scripts/` and `uvx pytest deploy/tests scripts/tests`.
-  Its `mcp-server-tests` job lints and unit-tests `mcp_server/`, runs the container and peer tests,
-  and runs the client contract test against Compose's `mcp-server`.
 
 ## Layout
 
 - `agentic_backend/` is the FastAPI app (import root `src/`), serving only the API. `web_backend/` is
   the Django service that owns accounts, admin, the public pages, and every user-keyed table.
   `frontend/chat/` is the chat SPA, served statically by nginx at `/chat`. The two Python services
-  never import each other; they share only Postgres and the root `.env`, and agentic-backend reaches
-  the sandbox over the internal `sandbox` network. Never propose an HTTP, gRPC, or queue adapter
+  never import each other; they share only Postgres and the root `.env`. Never propose an HTTP, gRPC, or queue adapter
   between the two services: none is deployed, and one would break the thread and quota paths.
-- `mcp_server/` is a separate uv project, the code sandbox's MCP server (FastAPI hosting the MCP
-  SDK); it never imports, and is never imported by, the other services. It answers its own container,
-  where model-written code runs, nothing but `GET /health` (`app.LocalPeerGate`), so it must run with
-  uvicorn's `--no-proxy-headers`.
 - The root `docker-compose*.yml` files are the live stack (`build:` for dev, `image:` for production,
   which only pulls). The root `Dockerfile` and `requirements.txt` are unused compatibility files;
   re-export `requirements.txt` (command in its header) whenever `agentic_backend/uv.lock` changes.
@@ -77,12 +50,11 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
   rs-harness, since the next install overwrites an edit made here.
 
 ```text
-orchestrator     START -> supervisor -> tools | END (a chat answer);  tools -> supervisor -> END
-                 tools -> END (on run_reporter or run_document)
-expert           START -> search_and_fetch -> assess -> [calculate ->] answer -> END
-document_handler START -> retrieve -> answer -> END
-reporter         START -> outline -> gate | END;  gate -> outline | write | END;  write -> END
-deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council_round_2
+orchestrator     create_agent, the supervisor: model <-> tools (web_researcher, expert,
+                      deep_forecaster) -> END; the supervisor writes every final answer
+web_researcher   create_agent with `search` and `read` over one source list
+expert           one model call, no tools, over stored news pages
+deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
                       -> tally -> write_analysis -> verify -> END
                       verify -> write_analysis (once, on a defect)
 ```
@@ -105,20 +77,12 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
 
 ## agentic_backend
 
-- `src/` has three layers. `shared/` (`config`, `tracing`, `frames`, `errors`, `text`) needs no provider key and makes no call to a provider; `tracing` only exports spans to Phoenix in the background. `services/` (`llm`, `web_search`, `page_reader`, `embeddings`, `code_sandbox`) talks to a provider or the sandbox and bounds each call with a timeout (`code_sandbox` runs code in `mcp_server/` over MCP; an unreachable or faulting sandbox is `SandboxUnavailableError`), while `document_reader` only reads an uploaded file and calls no provider; a provider failure becomes a `PipelineError` subclass, or, where the caller can still answer, the failed item is dropped and counted on a span. `api/` (`app`, `routes`, `documents`, `stream`, `rate_limit`, `auth`, `quota`) serves HTTP, and only `api/` imports an agent from outside `agents/` (the orchestrator's graph, state, and builders, the document agent's types and retrieval settings, and the reporter's resume classifier). Imports run `api` -> `agents` -> `services` -> `shared`. `models.py` imports nothing from the project, every layer may import it, and `db/` imports only `shared`. Nothing outside `api/` imports `api`.
+- `src/` has three layers. `shared/` (`config`, `tracing`, `frames`, `errors`, `text`) needs no provider key and makes no call to a provider; `tracing` only exports spans to Phoenix in the background. `services/` (`llm`, `web_search`, `page_reader`) talks to a provider and bounds each call with a timeout; a provider failure becomes a `PipelineError` subclass, or, where the caller can still answer, the failed item is dropped and counted on a span. `api/` (`app`, `routes`, `stream`, `rate_limit`, `auth`, `quota`) serves HTTP, and only `api/` imports an agent from outside `agents/` (the orchestrator's graph, state, and builders). Imports run `api` -> `agents` -> `services` -> `shared`. `models.py` imports nothing from the project, every layer may import it, and `db/` imports only `shared`. Nothing outside `api/` imports `api`.
 - Besides the LangGraph checkpointer and store, the only Postgres access is the raw SQL in
-  `db/web/sql.py` against Django-owned tables, whose schema only `web_backend`'s migrations change,
-  and in `db/agentic/chunks.py`; the integration tests guard both.
-- `agentic.document_chunks` belongs to Alembic (`0004`, `0005`). It holds a thread's uploaded document as
-  text chunks with a pgvector `vector(1536)` embedding and the first and last PDF page of each chunk
-  (`page_start`, `page_end`; NULL for a text file and for chunks stored before `0005`); the `vector` type lives in `public`, and the
-  compose Postgres image (`postgres/Dockerfile`) is Alpine plus pgvector. Every read and the user's own
-  delete are scoped by `thread_id` and `user_id`, since thread ids are client-chosen; a replace
-  clears the thread's rows whoever wrote them, under an advisory lock on the thread id. The web backend's
-  `chat.signals.THREAD_TABLES` lists it with the checkpointer's tables, so deleting a thread or a user
-  deletes its chunks, and the integration suite fails when a `thread_id`-keyed table in the schema is
-  missing from that list. `COUNT_LIVE_DOCUMENTS` still joins `chat_threads`, which keeps chunks
-  stored before that cleanup from counting against the limit.
+  `db/web/sql.py` against Django-owned tables, whose schema only `web_backend`'s migrations change;
+  the integration tests guard it. Deleting a thread or a user deletes the rows of
+  `web_backend`'s `chat.signals.THREAD_TABLES`, and the integration suite fails when a
+  `thread_id`-keyed table is missing from that list.
 - The checkpointer's and the store's tables live in the `agentic` schema. Alembic
   (`make migrate-agentic`) creates the schema and moves tables into it; each library's `setup()`
   creates its tables at startup through the pool's `search_path` (`agentic,public`). Run
@@ -136,98 +100,82 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   on a custom span: counts, outcomes, reasons, timings, and the model that answered, so a Phoenix
   trace alone explains a run. Open each span with `shared.tracing.start_span`, which parents it on the
   current LangChain run's span (that tracer never makes its spans current) and adds `user.id`. Keep
-  the attributes on the `fetch_source`, `brave_search`, `forecast_research`,
+  the attributes on the `fetch_source`, `brave_search`, `web_research`,
   and `evidence_positions` spans: they will decide whether to build a source corpus.
 
 ## Agents
 
 - Each agent lives in `agentic_backend/src/agents/<name>/`: fixed editorial data in `consts/`,
   prompts in `prompts.py`, tuning in its config dataclasses (`LIMITS`, the `*_LLM_SETTINGS`).
-  Put node implementations in `nodes/<node_name>.py`; they return partial state dicts without
-  mutating state. `graph.py` wires them and exposes the entry the orchestrator's tool calls
-  (`ask_expert`, `research`, `forecast`, `report`).
-- Expert and document handler do not inherit the orchestrator's checkpointer: neither pauses,
-  and intermediate code, sandbox output, and document excerpts stay out of child checkpoints.
-- The orchestrator coordinates specialists via modular tools (`agents/orchestrator/tools/`) executed
-  in a `ToolNode(ALL_TOOLS, handle_tool_errors=False)` that update the `expert_synthesis` and `forecast_data`
-  channels on `OrchestratorState`, so a failing tool raises to the API's error frame.
-- Routing: In supervisor Pass 1, conversational small talk is answered directly without tools. Geopolitical
-  queries route to `run_expert`, including explicit requests for depth; depth is not sticky on follow-ups.
-  `forecast` (`run_deep_forecaster`) is selected only on an explicit forecast or prediction
-  request, never sticky: a new question after a forecast is `geopolitical`, a question about the forecast `other`.
-  `SUPERVISOR_SYSTEM_PROMPT` states each of these rules. A message in a language other than English or
-  Polish gets a direct English refusal and no tool, whatever the earlier turns were.
-- Next-steps footer: After specialist tool execution, supervisor Pass 2 generates a dynamic next-steps footer
-  offering follow-up options with canonical turn costs from `shared/config.py`, falling back to `STATIC_NEXT_STEPS_MENU`
-  on failure, emitted as a notice chunk.
-- Expert: exactly three Brave batches (one failing is skipped, all failing is an error), allow-listed
-  pages through trafilatura (HTML) or pypdf (PDF, the first pages, dropped when over the
-  size cap), then a structured calculation decision and a streamed answer. A null decision skips
-  the sandbox; only the first code error allows one correction. Other failed jobs raise
-  `CalculationFailedError`, and infrastructure failures remain `SandboxUnavailableError`.
-  It searches with the English `search_query` the orchestrator
-  passes (the user's question, translated when it was Polish); the answer stays in the user's language.
-- Deep forecaster: a fixed workflow with one backward edge. Only `research` is autonomous (a
-  deepagents lead and scouts over written sources on the forecasters' sites), and it returns what
-  the scouts' tools recorded, never the lead's text. The council, one paid model per vendor through
-  OpenRouter, reads only the passages the drafter points at and votes in two Delphi rounds; in
-  round 1 a member whose answer cannot be counted is asked once more with the problem named, and
-  round 1 then needs `LIMITS.quorum` ballots (a `QuorumError` whose `outside` says whether every
-  drop was a provider outage; a refused 4xx request is ours); code
-  counts every verdict; the writer sees no URL and cites sources by number (`[anchor](source:N)`),
-  and `verify` puts in the URLs. `verify` sends an analysis with a defect back to the writer once,
-  with the defect named; a second defect, or an answer over the delivery cap, is a hard error. `draft_claims` re-drafts once
-  the same way, inside the node, when a claim breaks a rule. The wall
-  cap runs the forecast in its own task (`capped_run.run_under_time_limits`) and cancels it
-  repeatedly, because smoke gate F3 saw a hung run outlive an in-frame `asyncio.timeout`.
-  `nodes.research` registers a deepagents harness profile that switches the default
-  `general-purpose` helper off for `RESEARCH_LLM_SETTINGS.model`, process-wide; another agent
-  on that model that needs the helper passes its own `general-purpose` spec.
-
-- Document mode: a thread with an uploaded file is locked to it. The supervisor is given only
-  `run_document` (`DOCUMENT_TOOLS`, with `SUPERVISOR_DOCUMENT_PROMPT`) instead of the research tools,
-  so every question goes to `agents/document_handler` (`retrieve` rewrites the question from recent history,
-  embeds it, and takes the nearest `RETRIEVAL.top_chunks` chunks, or `RETRIEVAL.whole_chunks` in reading order when the rewrite marks the question as about the whole document; `answer` streams a reply that copies each excerpt's ready-made citation,
-  short and in the user's language, without the file name: `[p. 7]` or `[pp. 7–8]` (`[s. 7]` in Polish), or `[excerpt N]` (`[fragment N]`) when there are no pages). The graph never touches the database: `api/documents.py` hands it a search
-  function through `OrchestratorContext.search_document`, as LangGraph's per-run `context=`. The turn
-  ends after the tool (`_route_after_tools`), so there is no next-steps footer. A turn reads the
-  thread's document name once, and a paused report cannot be resumed inside a document thread.
+  The orchestrator's tools call one entry each: `research_web`, `write_expert_answer`, `forecast`.
+  Graph nodes live in `nodes/<node_name>.py`, return partial state dicts, and never mutate state.
+- Only the orchestrator is checkpointed. The specialists run without a checkpointer
+  (`capped_run.NO_CHECKPOINTER_CONFIG`, or `checkpointer=False`), so their intermediate work stays
+  out of checkpoints.
+- `OrchestratorState` keeps the latest pages per source list (`news_pages`, `forecaster_pages`)
+  for the whole conversation; a new search replaces them. A follow-up may reuse them.
+- Tools live in `agents/orchestrator/tools/`. A tool's failure raises to the API's error frame;
+  `create_agent` turns only a bad tool call into a message. Each tool charges the turn before it
+  spends.
+- Code holds these rules (`tools/reply.py`, `orchestrator/agent.py`'s `SupervisorRules`):
+  `web_researcher` runs once per source list per turn and each specialist once per turn; a
+  specialist without pages of its own list returns an instruction to research first; a turn that
+  then answers without that research is an error.
+- Routing lives in `SUPERVISOR_SYSTEM_PROMPT`: small talk and rework of an earlier answer take no
+  tool; a geopolitical question is researched on `news` and written by the `expert`; the
+  `deep_forecaster` runs only on an explicit forecast request, never sticky; any language other
+  than English or Polish gets an English refusal and no tool.
+- The supervisor's final answer is the one the user reads, so it may alter a specialist's links or
+  vote counts; the evals check both (ADR 3).
+- `web_researcher`: `config.LIMITS` caps each list's searches, pages, model calls, and wall time.
+  It stores whole pages and returns short findings. A limit ends the run with what was read; no
+  readable page is `NoSourcesError`, and every search failing is `SearchUnavailableError`. The
+  `expert` answers in the user's language; research questions are English.
+- Deep forecaster: a fixed workflow with one backward edge, over the pages the caller passes in.
+  The council, one paid model per vendor through OpenRouter, reads only the passages the drafter
+  points at and votes in two Delphi rounds; in round 1 a member whose answer cannot be counted is
+  asked once more with the problem named, and round 1 then needs `LIMITS.quorum` ballots (a
+  `QuorumError` whose `outside` says whether every drop was a provider outage; a refused 4xx
+  request is ours); code counts every verdict; the writer sees no URL and cites sources by number
+  (`[anchor](source:N)`), and `verify` puts in the URLs. `verify` sends an analysis with a defect
+  back to the writer once, with the defect named; a second defect, or an answer over the delivery
+  cap, is a hard error. `draft_claims` re-drafts once the same way, inside the node, when a claim
+  breaks a rule. The wall cap runs the forecast in its own task
+  (`capped_run.run_under_time_limits`) and cancels it repeatedly, because smoke gate F3 saw a hung
+  run outlive an in-frame `asyncio.timeout`.
+- Every model call goes through OpenRouter. `services.llm` builds the models and sends the thread
+  id as `session_id`, which keeps a conversation on the provider holding its cached prompts; put a
+  prompt's fixed text first and its changing text last.
 
 ## API and streaming
 
-- A request carries exactly one of `{query, thread_id}` or `{resume, thread_id}`. Every `/api/*`
-  route except `GET /api/health` needs a bearer token minted at Django's `GET /accounts/token/`
-  (`accounts_api`); `api/auth.py` answers a failed check with 401 and a foreign thread with 403.
-- `POST /api/threads/{thread_id}/document?filename=` takes the file as the raw request body (no
-  multipart: FastAPI would parse it before auth and the rate limit run), reads a PDF or UTF-8 text
-  (`MAX_DOCUMENT_BYTES`, `MAX_DOCUMENT_PAGES`, `MAX_DOCUMENT_CHUNKS`), embeds it, claims the thread,
-  and replaces any earlier document in one transaction; a user holds at most `MAX_DOCUMENTS_PER_USER`
-  and may upload `UPLOAD_LIMIT_REQUESTS` files an hour. `DELETE` on the same path removes it and ends
-  the mode. `GET` on a thread returns the document's name in `document`.
-- Stream `custom`, `updates`, and `messages` with `subgraphs=True`; workflows emit `shared.frames.ProgressFrame`,
-  `shared.frames.NoticeEvent`, and `shared.frames.TokenFrame` through a `StreamWriter`. Read custom events from every namespace (a subgraph's arrive under the child's)
-  and `updates` from the root only.
-- Expert and document answers stream custom `TokenFrame`s and tag their model streams `TAG_NOSTREAM`.
-  Other streamed text comes from the AI messages of `api.stream.ANSWER_NODES` (`supervisor`, `write`);
-  the supervisor returns a chat answer whole. The reporter's refusal, cancel, and revision-cap paths
-  and the forecaster deliver their answer whole as a `notice` event instead. The reporter's
-  `outline`/`gate`, the forecaster, and `tools` may never join `ANSWER_NODES` (the text
-  would print twice); the supervisor's footer starts with `shared.config.FOOTER_PREFIX` and is skipped. No
-  forecaster node may be named `supervisor` or `write`.
+- A request is `{query, thread_id}`. Every `/api/*` route except `GET /api/health` needs a bearer
+  token minted at Django's `GET /accounts/token/` (`accounts_api`); `api/auth.py` answers a failed
+  check with 401 and a foreign thread with 403.
+- Stream `custom` and `messages` with `subgraphs=True`. Agents emit `shared.frames.ProgressFrame`
+  through a `StreamWriter`; read custom events from every namespace and messages from the root only.
+- The answer is the text of `api.stream.ANSWER_NODES` (`model`, the supervisor's model node). Every
+  other model is built with `TAG_NOSTREAM`. Text the supervisor writes before a tool call is taken
+  back with a `reset` frame.
+- The browser gives a turn `STREAM_TIMEOUT_MS` (`frontend/chat/src/lib/sse.ts`), which must stay
+  above the research and forecast wall caps together.
 
 ## Quota
 
 - `DAILY_RESEARCH_TURNS` caps one user's day and `DAILY_RESEARCH_TURNS_ALL_USERS` the site's
   (`shared/config.py`), counted in the Django-owned `quota` and `site_quota` tables per UTC day. Chat turns
-  are free, ordinary research and document questions spend one unit, and a forecast spends
-  `FORECAST_TURN_COST`; uploading is free. A costly turn refused before the site's charge
+  are free. `web_researcher` charges when research starts: one unit for `news`,
+  `FORECAST_TURN_COST` for `forecasters`, and the specialist that uses it charges nothing more. A
+  specialist reusing stored pages charges the same itself. A turn may therefore charge twice; a
+  failed one refunds the larger charge first. A costly turn refused before the site's charge
   touches neither counter; when the site's charge commits and the user's upsert
   then loses the race, the site's units stay spent and the user's counter is
   untouched. A turn that ends in an error frame gives the user's units back to
   the charge day, up to `MAX_DAILY_REFUND_UNITS` per user
   per UTC day (counted in process memory); a disconnect gives nothing back, and site units stay
   spent.
-- `api/quota.py` holds these rules; `api.stream`'s `_generate` only calls `charge_turn` and `refund_turn`.
+- `api/quota.py` holds these rules; `api.stream`'s `_generate` only calls `charge_turn` and
+  `refund_turn`, and passes `charge` to the tools on `OrchestratorContext`.
 - A quota number has copies in `web_backend/templates/pages/landing.html` (the daily limit is
   drift-tested, the forecast's cost is not) and `e2e/test_specs/ui-daily-limit-is-50.md`.
 
@@ -252,9 +200,6 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   agent's compiled graph has its own `test_graph.py`. Frontend unit tests are Vitest in
   `frontend/chat/`. Every test follows the `rs-unit-tests` skill, including its review-blocking
   `# Arrange`, `# Act`, and `# Assert` sections.
-- `agentic_backend/tests/contract_tests/` needs a running `mcp-server`, so a bare `pytest` and
-  `make test` leave it out: `docker compose up -d --build --wait mcp-server`, then from
-  `agentic_backend/` `SANDBOX_MCP_URL=http://127.0.0.1:8100/mcp uv run pytest tests/contract_tests`.
 - End-to-end tests are a Playwright project in `e2e/`; run its commands from there. People edit only
   the plain-English specs in `e2e/test_specs/`. The `e2e/tests/*.spec.ts` files are generated from
   them by `/e2e`, which only the user invokes (README, "End-to-end tests"). Outside that workflow,
@@ -269,14 +214,12 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
   them by kind. A new eval joins `FIXED_EVALS` or `LIVE_EVALS` in `agentic_backend/Makefile`;
   `evals.yml` reads those lists and runs each eval as its own parallel job.
 - The runner reads an eval's kind from its name. A fixed eval (`*_fixed`) feeds the agent inputs
-  written in advance: conversations, typed replies, and recorded, synthetic pages that
-  `replay_sources` puts in place of the expert's retrieval, never fetched
-  article text; `document_handler_fixed` answers from the case's `document`, chunked and embedded live and
-  searched in memory. A live eval (`*_live`) needs the Brave key and reads today's pages:
+  written in advance: conversations and recorded, synthetic pages, never fetched article text;
+  `record_specialists` stands in for the orchestrator's specialists. A live eval (`*_live`) needs the Brave key and reads today's pages:
   `expert_live` on hand-written questions about settled past events and `deep_forecaster_live` on
   questions users asked, under the forecast's wall cap. The models are called live in both.
 - A dataset is `{description, cases}`; a case has `name`, `description`, `input` (keys `query`,
-  `messages`, `sources`, `replies`, `document`, which is `{filename, text}`), and, in a fixed eval only, `expected`, whose present keys are
+  `messages`, `sources`), and, in a fixed eval only, `expected`, whose present keys are
   the checks; `test_datasets.py` fails on a key the eval's judges do not list in `EXPECTED_KEYS`. A
   failed live run is a report row judged by `finished_or_outside` (`outside` only for a provider
   outage), not a crash.
@@ -292,7 +235,7 @@ deep_forecaster  START -> research -> draft_claims -> council_round_1 -> council
 - Production deploys only through the dispatch-only `deploy.yml`, from `main` or a tag, and
   `rollback.yml` restores an earlier release with its matching database snapshot. The README's
   "Deploy order" and "Production deploy" sections hold the steps.
-- `deploy.yml` builds and pushes the `postgres`, `agentic-backend`, `web-backend`, `frontend`, and
-  `mcp-server` images.
+- `deploy.yml` builds and pushes the `postgres`, `agentic-backend`, `web-backend`, and `frontend`
+  images.
 - `deploy/vps.py` is tested with `uvx pytest deploy/tests`. `vps.py backup` takes its off-site
   credentials from the VPS's `backup.env`, never from `.env`.

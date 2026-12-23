@@ -1,7 +1,7 @@
 # 1. Agents may own their provider code
 
 **Date:** 2026-12-12
-**Status:** Accepted (not yet implemented)
+**Status:** Superseded by [ADR 3](0003-supervisor-researches-before-a-specialist.md)
 **Source:** `docs/brainstorming/2026Dec12_brainstorm_v1_expert-v2-create-agent.md`, Q15
 
 ## Context
