@@ -98,7 +98,9 @@ def record_specialists(asked: dict[str, str]) -> Iterator[None]:
         asked["expert"] = question
         return EXPERT_ANSWER.format(question=question)
 
-    async def forecast(question: str, pages: list[Source], research: Any) -> str:
+    async def forecast(
+        question: str, pages: list[Source], research: Any, language: str
+    ) -> str:
         asked["deep_forecaster"] = question
         return FORECAST_ANSWER
 

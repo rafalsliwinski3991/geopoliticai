@@ -17,6 +17,8 @@ from agents.deep_forecaster.models import Claim, DraftedClaims
 from agents.deep_forecaster.prompts import (
     DRAFT_CLAIMS_PROMPT,
     DRAFT_CLAIMS_RETRY_INSTRUCTIONS,
+    DRAFT_CLOSING,
+    LANGUAGE_NAMES,
 )
 from agents.deep_forecaster.render import render_deadline, render_sources
 from agents.deep_forecaster.state import ForecastRun, ForecastState
@@ -38,7 +40,8 @@ async def draft_claims(
     prompt = DRAFT_CLAIMS_PROMPT.format(today=render_deadline(today))
     brief = (
         f"Question: {state['question']}\n\nSources:\n\n"
-        f"{render_sources(state['sources'])}"
+        f"{render_sources(state['sources'])}\n\n"
+        f"{DRAFT_CLOSING.format(name=LANGUAGE_NAMES[state['language']])}"
     )
     attempts = 0
     first_defect = ""

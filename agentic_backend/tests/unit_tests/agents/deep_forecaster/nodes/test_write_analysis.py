@@ -99,6 +99,31 @@ async def test_the_writer_reads_verdicts_votes_and_sources(
     assert events == [ProgressFrame(node="deep_forecaster", label=WRITE_LABEL)]
 
 
+@pytest.mark.parametrize(
+    ("code", "name"), [("en", "English"), ("pl", "Polish")], ids=["en", "pl"]
+)
+@pytest.mark.anyio
+async def test_the_analysis_is_written_in_the_language_the_caller_named(
+    monkeypatch: pytest.MonkeyPatch, events: list[object], code: str, name: str
+) -> None:
+    """With long Polish pages as sources, the writer answered English questions
+    in Polish, so the language is named after the sources and held in code."""
+    # Arrange: a writer that picks the other language.
+    wrong = "en" if code == "pl" else "pl"
+    recorded, a_fake = briefing_writer(
+        a_written_analysis().model_copy(update={"language": wrong})
+    )
+    monkeypatch.setattr(write_analysis_module, "ainvoke_structured", a_fake)
+    forecast_state: Any = a_tallied_state()
+    forecast_state["language"] = code
+    # Act
+    out = await write_analysis_module.write_analysis(forecast_state, runtime(events))
+    # Assert
+    after_sources = str(recorded["messages"][0].content).split("Beta three.")[-1]
+    assert f"Write in {name}: set `language` to `{code}`" in after_sources
+    assert out["analysis"].language == code
+
+
 @pytest.mark.anyio
 async def test_the_writer_reads_the_final_ballots_the_tally_stored(
     monkeypatch: pytest.MonkeyPatch, events: list[object]

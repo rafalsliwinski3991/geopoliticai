@@ -207,6 +207,7 @@ def state(
     )
     return ForecastState(
         question="Will it happen?",
+        language="en",
         sources=sources(),
         research=research or ResearchOutcome(2, 0, False),
         claims=claims_list,
@@ -422,7 +423,7 @@ class ForecastRig:
     async def run(self) -> str:
         research = ResearchOutcome(self.searches, self.failed_searches, False)
         answer: str = await graph_module.forecast(
-            "Will it happen?", self.sources, research
+            "Will it happen?", self.sources, research, "en"
         )
         return answer
 

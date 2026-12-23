@@ -20,7 +20,7 @@ from langgraph.types import StreamWriter
 from typing_extensions import NotRequired, TypedDict
 
 from agents.deep_forecaster.consts.progress import PROGRESS_NODE
-from agents.deep_forecaster.models import Analysis, Ballot, Claim, Verdict
+from agents.deep_forecaster.models import Analysis, Ballot, Claim, Language, Verdict
 from models import Source
 from shared.frames import ProgressFrame
 
@@ -59,9 +59,11 @@ class ResearchOutcome:
 
 
 class ForecastState(TypedDict):
-    """One forecast's state. The first three keys are input; each step adds its own."""
+    """One forecast's state. The first four keys are input; each step adds its own."""
 
     question: str
+    # The language of the user's message, which the supervisor names.
+    language: Language
     sources: list[Source]
     research: ResearchOutcome
     claims: NotRequired[list[Claim]]

@@ -81,7 +81,8 @@ async def run_deep_forecaster_live(input: dict[str, Any]) -> dict[str, Any]:
     from agents.deep_forecaster.state import ForecastRun, ResearchOutcome
     from agents.web_researcher.graph import research_web
 
-    state: dict[str, Any] = {"question": input["query"]}
+    # Every case asks in English.
+    state: dict[str, Any] = {"question": input["query"], "language": "en"}
     # Bound to a name: a wall-capped row names the step the forecast was in
     # when the cap ended it, as `graph.forecast`'s 504 does (review thread).
     run = ForecastRun()

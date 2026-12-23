@@ -65,8 +65,10 @@ def ask_expert(question: str = "q") -> AIMessage:
     return call("expert", question=question)
 
 
-def ask_forecaster(question: str = "q") -> AIMessage:
-    return call("deep_forecaster", question=question, asked_with="forecast")
+def ask_forecaster(question: str = "q", language: str = "en") -> AIMessage:
+    return call(
+        "deep_forecaster", question=question, asked_with="forecast", language=language
+    )
 
 
 @dataclass
@@ -87,6 +89,7 @@ class FakeSpecialists:
     forecasts: list[tuple[str, list[Source], ResearchOutcome]] = field(
         default_factory=list
     )
+    languages: list[str] = field(default_factory=list)
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(researcher_tool, "research_web", self.research_web)
@@ -114,9 +117,14 @@ class FakeSpecialists:
         return EXPERT_ANSWER
 
     async def forecast(
-        self, question: str, pages: list[Source], research: ResearchOutcome
+        self,
+        question: str,
+        pages: list[Source],
+        research: ResearchOutcome,
+        language: str,
     ) -> str:
         self.forecasts.append((question, pages, research))
+        self.languages.append(language)
         if self.forecast_error is not None:
             raise self.forecast_error
         return FORECAST_ANSWER

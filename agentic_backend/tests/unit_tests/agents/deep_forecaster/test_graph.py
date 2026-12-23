@@ -177,7 +177,7 @@ async def test_forecast_returns_the_answer(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     # Act
-    answer = await graph_module.forecast("Will it happen?", sources(), SEARCHED)
+    answer = await graph_module.forecast("Will it happen?", sources(), SEARCHED, "en")
     # Assert
     assert answer == "The answer."
     assert recorded["config"] is capped_run.NO_CHECKPOINTER_CONFIG
@@ -208,7 +208,7 @@ async def test_the_wall_cap_names_the_step(monkeypatch: pytest.MonkeyPatch) -> N
     )
     # Act
     with pytest.raises(ResearchLimitError) as raised:
-        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED, "en")
     # Assert
     assert raised.value.status == 504
     assert str(raised.value).endswith("during this step: Council voting, round 1 of 2.")
@@ -227,7 +227,7 @@ async def test_an_inner_timeout_is_llm_invocation_error(
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     with pytest.raises(LLMInvocationError, match="The forecast failed."):
-        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED, "en")
 
 
 @pytest.mark.anyio
@@ -243,7 +243,7 @@ async def test_a_step_timeout_is_a_research_limit_error(
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     with pytest.raises(ResearchLimitError) as raised:
-        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED, "en")
     assert raised.value.status == 504
     assert "90-second" in str(raised.value)
     assert "Drafting the claims" in str(raised.value)
@@ -261,7 +261,7 @@ async def test_a_pipeline_error_keeps_its_status(
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     with pytest.raises(NoSourcesError):
-        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED, "en")
 
 
 @pytest.mark.anyio
@@ -276,7 +276,7 @@ async def test_an_arbitrary_failure_is_llm_invocation_error(
 
     monkeypatch.setattr(graph_module, "build_graph", lambda: FakeGraph())
     with pytest.raises(LLMInvocationError, match="The forecast failed."):
-        await graph_module.forecast("Will it happen?", sources(), SEARCHED)
+        await graph_module.forecast("Will it happen?", sources(), SEARCHED, "en")
 
 
 @pytest.mark.anyio
@@ -356,7 +356,7 @@ async def test_a_forecast_runs_every_step_once_inside_a_checkpointed_parent(
     saver = InMemorySaver()
 
     async def parent_node(state: ParentState) -> dict[str, Any]:
-        answer = await graph_module.forecast("Will it happen?", pages, searched)
+        answer = await graph_module.forecast("Will it happen?", pages, searched, "en")
         return {"answer": answer}
 
     builder: Any = StateGraph(ParentState, context_schema=ForecastRun)

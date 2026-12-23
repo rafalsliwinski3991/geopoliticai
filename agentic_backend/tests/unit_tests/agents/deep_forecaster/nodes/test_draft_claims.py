@@ -9,7 +9,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
 
-from agents.deep_forecaster.models import Claim, EvidenceRef
+from agents.deep_forecaster.models import Claim, DraftedClaims, EvidenceRef
 from agents.web_researcher.sources import FORECASTER_SOURCES
 from models import Source
 from shared.errors import LLMInvocationError
@@ -236,7 +236,7 @@ async def test_the_node_emits_the_claims_label_and_checks(
         return drafted
 
     monkeypatch.setattr(draft_module, "ainvoke_structured", fake_ainvoke)
-    state = {"question": "q", "sources": sources()}
+    state = {"question": "q", "language": "en", "sources": sources()}
     # Act
     out = await draft_module.draft_claims(state, _runtime(events))
     # Assert
@@ -262,7 +262,7 @@ async def test_the_prompts_carry_today_and_every_number(
         return drafted
 
     monkeypatch.setattr(draft_module, "ainvoke_structured", fake_ainvoke)
-    state = {"question": "q", "sources": sources()}
+    state = {"question": "q", "language": "en", "sources": sources()}
     # Act
     await draft_module.draft_claims(state, _runtime(events))
     prompt, messages = holder["call"]
@@ -344,7 +344,7 @@ async def test_evidence_positions_span_marks_cut_sources(
         return drafted
 
     monkeypatch.setattr(draft_module, "ainvoke_structured", fake_ainvoke)
-    state = {"question": "q", "sources": cut_sources()}
+    state = {"question": "q", "language": "en", "sources": cut_sources()}
     # Act
     await draft_module.draft_claims(state, _runtime(events))
     matches = [
@@ -384,8 +384,33 @@ def _past_deadline_claims() -> list[Claim]:
 
 def _run_node(monkeypatch: pytest.MonkeyPatch, drafter: ScriptedDrafter) -> Any:
     monkeypatch.setattr(draft_module, "ainvoke_structured", drafter)
-    state = {"question": "q", "sources": sources()}
+    state = {"question": "q", "language": "en", "sources": sources()}
     return draft_module.draft_claims(state, _runtime([]))
+
+
+@pytest.mark.anyio
+async def test_the_claims_language_is_named_after_the_sources(
+    monkeypatch: pytest.MonkeyPatch, events: list[object]
+) -> None:
+    """With long Polish pages as sources, the drafter wrote Polish claims for
+    English questions."""
+    # Arrange
+    briefs: list[str] = []
+    accepted = DraftedClaims(claims=_valid_claims())
+
+    async def draft(system: str, messages: Any, schema: Any, **kwargs: Any) -> Any:
+        briefs.append(str(messages[0].content))
+        return accepted
+
+    monkeypatch.setattr(draft_module, "ainvoke_structured", draft)
+    forecast_state = {"question": "q", "language": "pl", "sources": sources()}
+
+    # Act
+    await draft_module.draft_claims(forecast_state, _runtime(events))
+
+    # Assert
+    after_sources = briefs[0].split("Beta three.")[-1]
+    assert "Write every claim in Polish." in after_sources
 
 
 @pytest.mark.anyio

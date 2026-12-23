@@ -134,7 +134,9 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
   `expert` answers in the user's language; research questions are English.
 - Deep forecaster: a fixed workflow with one backward edge, over the pages the caller passes in.
   The council, one paid model per vendor through OpenRouter, reads only the passages the drafter
-  points at and votes in two Delphi rounds; in round 1 a member whose answer cannot be counted is
+  points at and votes in two Delphi rounds; the supervisor names the answer's language (`en` or
+  `pl`) and code holds the drafter and the writer to it, since pages in another language pulled
+  them over; in round 1 a member whose answer cannot be counted is
   asked once more with the problem named, and round 1 then needs `LIMITS.quorum` ballots (a
   `QuorumError` whose `outside` says whether every drop was a provider outage; a refused 4xx
   request is ours); code counts every verdict; the writer sees no URL and cites sources by number

@@ -348,6 +348,25 @@ async def test_only_the_first_of_two_tool_calls_in_one_reply_runs(
 
 
 @pytest.mark.anyio
+async def test_the_forecast_is_written_in_the_language_the_supervisor_names(
+    monkeypatch: pytest.MonkeyPatch, specialists: FakeSpecialists
+) -> None:
+    """Only the supervisor sees the user's message without pages in another
+    language beside it, so its choice reaches the forecaster."""
+    # Arrange
+    chat = Conversation(
+        monkeypatch,
+        [research_forecasters(), ask_forecaster(language="pl"), AIMessage(FINAL)],
+    )
+
+    # Act
+    await chat.ask()
+
+    # Assert
+    assert specialists.languages == ["pl"]
+
+
+@pytest.mark.anyio
 async def test_a_forecast_needs_the_word_the_user_asked_with(
     monkeypatch: pytest.MonkeyPatch, specialists: FakeSpecialists
 ) -> None:

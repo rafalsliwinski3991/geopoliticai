@@ -26,6 +26,7 @@ NAME = "deep_forecaster"
 async def deep_forecaster(
     question: str,
     asked_with: Literal["forecast", "predict", "probability", "odds", "delphi"],
+    language: Literal["en", "pl"],
     runtime: Runtime,
 ) -> Command[Any]:
     """Run a Delphi forecast, only when the user explicitly asks for a forecast or prediction; a bare question about the future is not such a request.
@@ -36,6 +37,7 @@ async def deep_forecaster(
     Args:
         question: The user's question, with elided references resolved and nothing added, in the user's language.
         asked_with: The keyword for the word the user's latest message itself uses (a Polish word such as prognoza counts as forecast). If it contains none of them, use the expert instead.
+        language: The language of the user's latest message: `pl` for Polish, `en` for English.
     """
     if not question.strip():
         raise LLMInvocationError("Model returned a tool call with no query.")
@@ -45,8 +47,7 @@ async def deep_forecaster(
     reused = "forecasters" not in find_noted(runtime.state["messages"], RESEARCHED)
     if reused:
         await charge(runtime, "forecast")
-    answer = await forecast(
-        question, pages, ResearchOutcome(**runtime.state["forecaster_research"])
-    )
+    research = ResearchOutcome(**runtime.state["forecaster_research"])
+    answer = await forecast(question, pages, research, language)
     record_call(NAME, "answered", pages=len(pages), reused_pages=reused)
     return build_reply(runtime, NAME, answer, artifact={ANSWERED: NAME})

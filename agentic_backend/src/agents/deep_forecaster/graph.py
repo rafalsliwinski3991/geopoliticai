@@ -23,6 +23,7 @@ from langgraph.graph import END, START, StateGraph
 
 from agents.capped_run import invoke_capped
 from agents.deep_forecaster.config import LIMITS
+from agents.deep_forecaster.models import Language
 from agents.deep_forecaster.nodes import (
     council_round_1,
     council_round_2,
@@ -70,12 +71,15 @@ def route_after_verify(state: ForecastState) -> str:
 
 
 async def forecast(
-    question: str, sources: list[Source], research: ResearchOutcome
+    question: str,
+    sources: list[Source],
+    research: ResearchOutcome,
+    language: Language,
 ) -> str:
     """Forecast on `question` from `sources`; return the checked answer and votes.
 
     `research` is how the search behind `sources` went, which the answer's
-    evidence line reports.
+    evidence line reports. The claims and the analysis are written in `language`.
 
     Takes no writer: each step emits its own progress through the graph's
     `runtime.stream_writer`, which reaches the orchestrator's `custom` stream
@@ -88,7 +92,12 @@ async def forecast(
     try:
         result, capped = await invoke_capped(
             build_graph(),
-            {"question": question, "sources": sources, "research": research},
+            {
+                "question": question,
+                "language": language,
+                "sources": sources,
+                "research": research,
+            },
             limit_seconds=LIMITS.wall_seconds,
             failure="The forecast failed.",
             context=run,
