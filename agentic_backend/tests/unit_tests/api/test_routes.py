@@ -254,21 +254,24 @@ def _tool_result(artifact: Any = None, content: str = "Summary.") -> Any:
             id="chat-turn",
         ),
         pytest.param(
-            lambda: [_human("Q"), _tool_call(), _tool_result(None, "Plain content.")],
-            [
-                {"role": "user", "text": "Q"},
-                {"role": "assistant", "text": "Plain content."},
+            lambda: [
+                _human("Q"),
+                _tool_call("expert"),
+                _tool_result({"specialist": "expert"}, "The expert's draft."),
+                _ai("Final."),
             ],
-            id="tool-message-without-artifact",
+            [{"role": "user", "text": "Q"}, {"role": "assistant", "text": "Final."}],
+            id="a-tools-material-is-not-an-answer",
         ),
         pytest.param(
             lambda: [
                 _human("Q"),
-                _tool_call(),
-                _tool_result({"other": 1}, "Fallback."),
+                _tool_call("run_expert"),
+                _tool_result(None, "Error: run_expert is not a valid tool."),
+                _ai("Final."),
             ],
-            [{"role": "user", "text": "Q"}, {"role": "assistant", "text": "Fallback."}],
-            id="artifact-without-text",
+            [{"role": "user", "text": "Q"}, {"role": "assistant", "text": "Final."}],
+            id="an-unknown-tools-error-is-not-an-answer",
         ),
         pytest.param(
             lambda: [
