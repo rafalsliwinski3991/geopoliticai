@@ -1,6 +1,5 @@
 """Answer composition from fetched sources."""
 
-import json
 import logging
 from typing import AsyncIterator, Optional
 
@@ -9,10 +8,10 @@ from langchain_core.runnables.config import merge_configs
 from langgraph.constants import TAG_NOSTREAM
 from langgraph.types import StreamWriter
 
+from agents.expert.agent import render_pages
 from agents.expert.config import ANSWER_LLM_SETTINGS
 from agents.expert.prompts import ANSWER_SYSTEM_PROMPT
 from agents.expert.state import PipelineState
-from models import Source
 from services.llm import astream_text, collect_text
 from shared.errors import NoSourcesError
 from shared.frames import TokenFrame
@@ -20,27 +19,12 @@ from shared.frames import TokenFrame
 logger = logging.getLogger(__name__)
 
 
-def _sources_block(sources: list[Source]) -> str:
-    """Render fetched sources for the prompt."""
-    return "\n\n".join(
-        "<SOURCE>\n"
-        + json.dumps(
-            {"title": source.title, "url": source.url, "text": source.text},
-            ensure_ascii=False,
-        ).replace("<", r"\u003c")
-        + "\n</SOURCE>"
-        for source in sources
-    )
-
-
 def build_research_prompt(state: PipelineState) -> str:
     """Present the original question with the fetched source evidence."""
     sources = state["sources"]
     if not sources:
         raise NoSourcesError("Answer node reached with no sources.")
-    return (
-        f"Question: {state['query']}\n\nSource documents:\n\n{_sources_block(sources)}"
-    )
+    return f"Question: {state['query']}\n\nSource documents:\n\n{render_pages(sources)}"
 
 
 async def answer(

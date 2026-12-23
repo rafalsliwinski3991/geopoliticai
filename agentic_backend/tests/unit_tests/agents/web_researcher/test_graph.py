@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 from typing import Any
 
 import pytest
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
-from pydantic import Field
 
 import agents.web_researcher.graph as graph_module
 import agents.web_researcher.tools as tools_module
@@ -22,6 +18,7 @@ from agents.web_researcher.graph import research_web
 from agents.web_researcher.sources import NEWS_SOURCES
 from models import Candidate, Source, SourcePolicy
 from shared.errors import LLMInvocationError, NoSourcesError, SearchUnavailableError
+from unit_tests.agents.scripted import ScriptedModel
 
 QUESTION = "What is happening in Sudan?"
 PAGE = "https://bbc.com/sudan"
@@ -30,49 +27,6 @@ NEWS_SEARCHES = 4
 NEWS_PAGES = 16
 NEWS_MODEL_CALLS = 14
 URLS_PER_CALL = 5
-
-
-class ScriptedModel(BaseChatModel):
-    """Replies in order, records every prompt, and fails on a call past the script.
-
-    An `Exception` in the script is raised; `None` is a call that never returns.
-    """
-
-    responses: list[Any]
-    prompts: list[list[BaseMessage]] = Field(default_factory=list)
-
-    @property
-    def _llm_type(self) -> str:
-        return "scripted"
-
-    def bind_tools(self, tools: Any, **kwargs: Any) -> ScriptedModel:
-        return self
-
-    def _generate(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: Any = None,
-        **kwargs: Any,
-    ) -> ChatResult:
-        raise NotImplementedError
-
-    async def _agenerate(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: Any = None,
-        **kwargs: Any,
-    ) -> ChatResult:
-        self.prompts.append(list(messages))
-        if not self.responses:
-            raise AssertionError("The model was called past its script.")
-        reply = self.responses.pop(0)
-        if reply is None:
-            await asyncio.Event().wait()
-        if isinstance(reply, Exception):
-            raise reply
-        return ChatResult(generations=[ChatGeneration(message=reply)])
 
 
 class FakeWeb:
