@@ -249,6 +249,27 @@ async def test_a_researcher_that_stops_before_reading_is_sent_back_to_read(
 
 
 @pytest.mark.anyio
+async def test_the_reminder_to_read_does_not_get_past_the_model_call_limit(
+    monkeypatch: pytest.MonkeyPatch, web: FakeWeb
+) -> None:
+    """The reminder jumps back to the model, and once skipped the counter on its
+    way, so a run made one call more than its budget."""
+    # Arrange
+    monkeypatch.setitem(
+        LIMITS, "news", dataclasses.replace(LIMITS["news"], max_model_calls=2)
+    )
+    model = script(
+        monkeypatch,
+        [search(["Sudan talks"]), AIMessage("I found some pages."), read([PAGE], 1)],
+    )
+
+    # Act + Assert
+    with pytest.raises(NoSourcesError):
+        await research_web(QUESTION, "news", lambda _: None)
+    assert len(model.prompts) == 2
+
+
+@pytest.mark.anyio
 async def test_research_that_reads_nothing_is_a_missing_sources_error(
     monkeypatch: pytest.MonkeyPatch, web: FakeWeb
 ) -> None:

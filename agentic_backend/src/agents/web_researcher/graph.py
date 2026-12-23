@@ -70,11 +70,13 @@ class ReadBeforeFinishing(AgentMiddleware[AgentState[Any]]):
 
 def build_agent(run: ResearchRun) -> Any:
     """Construct the agent for one run; its tools close over the run's budget."""
+    # `after_model` hooks run last to first: the counter must come after the
+    # reminder here, or the reminder's jump would skip counting that call.
     middleware: list[AgentMiddleware[Any, Any]] = [
+        ReadBeforeFinishing(run),
         ModelCallLimitMiddleware(
             run_limit=run.limits.max_model_calls, exit_behavior="error"
         ),
-        ReadBeforeFinishing(run),
     ]
     return create_agent(
         build_model(),
