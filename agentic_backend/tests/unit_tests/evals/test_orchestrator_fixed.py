@@ -130,36 +130,24 @@ async def test_the_orchestrator_eval_handles_direct_chat_turn_without_tool_calls
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("tool_name", "destination", "arg_key", "arg_value"),
-    [
-        (
-            "run_deep_forecaster",
-            "forecast",
-            "question",
-            "What was agreed at the summit?",
-        ),
-        ("run_reporter", "report", "topic", "European energy security"),
-    ],
-    ids=["forecaster-question", "reporter-topic"],
-)
-async def test_the_orchestrator_eval_extracts_standalone_query_from_alternate_tool_arg_keys(
-    tool_name: str, destination: str, arg_key: str, arg_value: str
-) -> None:
-    """Specialist tools may receive the rewritten query under query, question, or topic args."""
+async def test_the_orchestrator_eval_reads_the_forecasters_question_as_the_query() -> (
+    None
+):
+    """The forecaster takes its query as `question`, not `query`."""
     # Arrange
+    question = "What was agreed at the summit?"
     ai_msg = AIMessage(
         content="",
         tool_calls=[
             {
-                "name": tool_name,
-                "args": {arg_key: arg_value},
+                "name": "run_deep_forecaster",
+                "args": {"question": question},
                 "id": "call_456",
                 "type": "tool_call",
             }
         ],
     )
-    supervisor = RecordingSupervisor({"destination": destination, "messages": [ai_msg]})
+    supervisor = RecordingSupervisor({"destination": "forecast", "messages": [ai_msg]})
     supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
 
     # Act
@@ -168,8 +156,8 @@ async def test_the_orchestrator_eval_extracts_standalone_query_from_alternate_to
 
     # Assert
     assert output == {
-        "destination": destination,
-        "standalone_query": arg_value,
+        "destination": "forecast",
+        "standalone_query": question,
         "search_query": "",
     }
     assert len(supervisor.seen) == 1

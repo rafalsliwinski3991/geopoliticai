@@ -13,7 +13,6 @@ from agents.orchestrator.state import OrchestratorContext
 from api import quota as quota_module
 from api import rate_limit, routes, stream
 from api.app import app
-from models import OutlinePause
 
 CHARGE_DAY = date(2026, 10, 16)
 
@@ -170,14 +169,3 @@ def _turn_stream(
 
 def _progress_labels(events: list[dict[str, Any]]) -> list[str]:
     return [event["label"] for event in events if event["type"] == "progress"]
-
-
-def _pending_pause_stub(graph: Any, thread_id: str) -> OutlinePause:
-    """The pause frame `_turn_input` must find for a resume to proceed."""
-    return OutlinePause(
-        outline=["Section one"], notice="", revisions_used=0, revisions_allowed=3
-    )
-
-
-async def _pending_pause_async(graph: Any, thread_id: str) -> OutlinePause:
-    return _pending_pause_stub(graph, thread_id)

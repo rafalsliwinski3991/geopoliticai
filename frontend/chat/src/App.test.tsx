@@ -6,7 +6,7 @@ import { render, screen, act, fireEvent, cleanup } from "@testing-library/react"
 const importApp = async () => (await import("./App")).default;
 
 const WELCOME_INTRO =
-  "I am PoliticalAgent, a geopolitical research assistant. I can research questions at the level of detail you request, make Delphi council forecasts, and write structured reports from our conversation.";
+  "I am PoliticalAgent, a geopolitical research assistant. I can research questions at the level of detail you request and make Delphi council forecasts.";
 const WELCOME_POLISH_NOTE = "Możesz rozmawiać ze mną po angielsku lub po polsku.";
 
 const tokenOk = {

@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 
-from models import Candidate, OutlinePause, Source, SourcePolicy
+from models import Candidate, Source, SourcePolicy
 
 # The node imports both functions by name, so they are patched where it looks them up.
 SEARCH_NODE_MODULE = "agents.expert.nodes.search_and_fetch"
@@ -105,11 +105,3 @@ def replay_sources(recorded: list[Source] | None) -> Iterator[None]:
 def dump_sources(sources: Sequence[Source]) -> list[dict[str, str]]:
     """Write sources as dataset JSON, the shape `load_sources` reads."""
     return [asdict(source) for source in sources]
-
-
-async def pending_pause(graph: Any, config: dict[str, Any]) -> OutlinePause | None:
-    """Return the value a paused thread waits on, or None (mirrors `api.stream._pending_pause`)."""
-    interrupts = (await graph.aget_state(config)).interrupts
-    if not interrupts:
-        return None
-    return OutlinePause.model_validate(interrupts[0].value)

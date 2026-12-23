@@ -26,15 +26,12 @@ def test_menu_states_the_turn_costs_from_config(text: str) -> None:
     assert stated is True
 
 
-@pytest.mark.parametrize(
-    "trigger",
-    ["Delphi", "full report"],
-    ids=["forecast", "report"],
-)
-def test_each_menu_bullet_uses_a_trigger_phrase_the_supervisor_prompt_names(
-    trigger: str,
-) -> None:
+def test_the_forecast_bullet_uses_a_trigger_phrase_the_supervisor_prompt_names() -> (
+    None
+):
+    """A menu offer the prompt does not recognise would not reach the forecaster."""
     # Arrange
+    trigger = "Delphi"
     menu = STATIC_NEXT_STEPS_MENU
     prompt = SUPERVISOR_SYSTEM_PROMPT
 

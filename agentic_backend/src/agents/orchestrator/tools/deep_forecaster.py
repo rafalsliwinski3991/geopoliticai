@@ -28,14 +28,8 @@ async def run_deep_forecaster(
     answer = await forecast(question)
     runtime.stream_writer({"type": "notice", "text": answer})
 
-    updated_forecasts = [
-        *(runtime.state.get("forecast_data") or []),
-        {"question": question, "summary": answer},
-    ]
-
     return Command(
         update={
-            "forecast_data": updated_forecasts,
             "messages": [
                 ToolMessage(
                     content=f"Delphi forecast on '{question}' completed.",

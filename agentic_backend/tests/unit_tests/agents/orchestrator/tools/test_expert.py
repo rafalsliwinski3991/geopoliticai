@@ -18,7 +18,7 @@ expert_tool_module = importlib.import_module("agents.orchestrator.tools.expert")
 
 
 @pytest.mark.anyio
-async def test_run_expert_appends_synthesis_and_returns_tool_message_with_artifact(
+async def test_run_expert_returns_the_answer_as_the_tool_messages_artifact(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """When expert research finishes, the answer is appended to expert synthesis and a
@@ -44,10 +44,7 @@ async def test_run_expert_appends_synthesis_and_returns_tool_message_with_artifa
 
     monkeypatch.setattr(expert_tool_module, "ask_expert", fake_ask_expert)
 
-    initial_state = {
-        "messages": [],
-        "expert_synthesis": ["Initial overview."],
-    }
+    initial_state: dict[str, Any] = {"messages": []}
     runtime = make_tool_runtime(
         state=initial_state,
         tool_call_id="call_expert_123",
@@ -64,10 +61,6 @@ async def test_run_expert_appends_synthesis_and_returns_tool_message_with_artifa
     assert asked_queries == ["NATO flank update"]
 
     update = command.update
-    assert update["expert_synthesis"] == [
-        "Initial overview.",
-        "Verified NATO briefing [1](https://nato.int).",
-    ]
     assert len(update["messages"]) == 1
     message = update["messages"][0]
     assert isinstance(message, ToolMessage)
@@ -77,38 +70,6 @@ async def test_run_expert_appends_synthesis_and_returns_tool_message_with_artifa
         == "Synthesized verified research on 'NATO flank update' from 2 sources."
     )
     assert message.artifact == {"text": "Verified NATO briefing [1](https://nato.int)."}
-
-
-@pytest.mark.anyio
-async def test_run_expert_handles_empty_initial_workspace_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """When the workspace starts with no prior sources or synthesis, run_expert
-    initializes them cleanly without raising KeyError or NoneType errors.
-    """
-
-    # Arrange
-    async def fake_ask_expert(
-        query: str, search_query: str | None = None
-    ) -> dict[str, Any]:
-        return {
-            "answer": "Fresh answer.",
-            "sources": [
-                Source(title="Source One", url="https://example.com/1", text="Text 1")
-            ],
-        }
-
-    monkeypatch.setattr(expert_tool_module, "ask_expert", fake_ask_expert)
-
-    runtime = make_tool_runtime(state={"messages": []}, tool_call_id="call_fresh")
-
-    # Act
-    command = await run_expert.ainvoke({"query": "Fresh topic", "runtime": runtime})
-
-    # Assert
-    update = command.update
-    assert update["expert_synthesis"] == ["Fresh answer."]
-    assert update["messages"][0].artifact == {"text": "Fresh answer."}
 
 
 @pytest.mark.anyio

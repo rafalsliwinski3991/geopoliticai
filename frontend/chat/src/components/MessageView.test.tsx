@@ -1,22 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, act, cleanup, fireEvent, within } from "@testing-library/react";
-import { MessageView, OutlineCard, TRUNCATED_NOTE, reportFileName } from "./MessageView";
+import { describe, expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { MessageView } from "./MessageView";
 import { renderMarkdown, ALLOWED_URI_REGEXP } from "../lib/markdown";
-
-describe("report actions", () => {
-  it("names the download -partial only when characters were dropped", () => {
-    // Arrange
-    const date = new Date().toISOString().slice(0, 10);
-    // Assert
-    expect(reportFileName(true)).toBe(`report-${date}-partial.md`);
-    expect(reportFileName(false)).toBe(`report-${date}.md`);
-  });
-
-  it("the truncated file body says what it is", () => {
-    // Assert
-    expect(TRUNCATED_NOTE).toContain("truncated at 50,000 characters");
-  });
-});
 
 describe("markdown sanitization (was security.test.mjs)", () => {
   it("strips script tags from model text", () => {
@@ -68,7 +53,7 @@ describe("product copy rules (was ux.test.mjs)", () => {
       expect(lower.includes("allow-listed"), path).toBe(false);
       expect(lower.includes("brave"), path).toBe(false);
       // No node names leak into user-facing copy either.
-      for (const node of ["search_and_fetch", "classify", "expert", "reporter"]) {
+      for (const node of ["search_and_fetch", "classify", "expert"]) {
         expect(lower.includes(node), path).toBe(false);
       }
     }
@@ -90,8 +75,6 @@ describe("message rendering", () => {
     const message = {
       role: "assistant" as const,
       text: "Hello [x](https://a.example)",
-      kind: "answer" as const,
-      truncated: false,
     };
     // Act
     render(<MessageView message={message} />);
@@ -99,70 +82,5 @@ describe("message rendering", () => {
     const article = screen.getByRole("article", { name: "Answer" });
     expect(article.textContent).toContain("Hello");
     expect(within(article).getAllByRole("link")).toHaveLength(1);
-  });
-});
-
-describe("report actions", () => {
-  afterEach(() => {
-    cleanup();
-    vi.useRealTimers();
-  });
-
-  const report = {
-    role: "assistant",
-    text: "Report body.",
-    kind: "report",
-    truncated: false,
-  } as const;
-
-  it("appends the download anchor to the document and defers the revoke", async () => {
-    // Arrange
-    const revoke = vi.fn();
-    vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:x", revokeObjectURL: revoke });
-    // Act
-    render(<MessageView message={report} />);
-    fireEvent.click(screen.getByRole("button", { name: "Download .md" }));
-    // The anchor was added for the click and is gone again.
-    // Assert
-    expect(document.querySelector("a[download]")).toBeNull();
-    // Revoking in the same tick races the download; it must be deferred.
-    expect(revoke).not.toHaveBeenCalled();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(revoke).toHaveBeenCalledWith("blob:x");
-    vi.unstubAllGlobals();
-  });
-
-  it("resets the Copied label after two seconds", async () => {
-    // Arrange
-    vi.useFakeTimers();
-    const write = vi.fn(() => Promise.resolve());
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write } });
-    // Act
-    render(<MessageView message={report} />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-    await act(async () => {});
-    // Assert
-    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
-  });
-
-  it("renders duplicate outline sections with unique keys", () => {
-    // Arrange
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    // Act
-    render(<OutlineCard outline={["Same", "Same"]} />);
-    const items = screen.getAllByRole("listitem");
-    // Assert
-    expect(items).toHaveLength(2);
-    expect(items.map((item) => item.textContent)).toEqual(["Same", "Same"]);
-    // React logs "Duplicate keys" through console.error.
-    expect(errorSpy).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
   });
 });

@@ -65,116 +65,7 @@ function streamResponse(): Response {
   } as unknown as Response;
 }
 
-describe("the conversation state machine (was ux.test.mjs pause semantics)", () => {
-  it("a pause event sets paused and renders the outline; a result clears it", async () => {
-    stubToken();
-    const events = (body: object[]) => {
-      const stream = new ReadableStream({
-        start(controller) {
-          for (const event of body) {
-            controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
-          }
-          controller.close();
-        },
-      });
-      return { ok: true, status: 200, body: stream } as unknown as Response;
-    };
-    let fetchResponse = events([
-      { type: "pause", outline: ["One", "Two"], notice: "" },
-    ]);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((url: string) =>
-        Promise.resolve(
-          url === "/accounts/token/"
-            ? { ok: true, status: 200, json: async () => ({ access: "tok", expires_in: 900 }) } as unknown as Response
-            : fetchResponse,
-        ),
-      ),
-    );
-
-    const getLatest = await renderHookProbe();
-    await act(async () => {
-      await (getLatest() as { send: (t: string) => Promise<void> }).send("First question");
-    });
-    expect((getLatest() as { paused: boolean }).paused).toBe(true);
-
-    // The user approves the outline: the next send posts {resume} and the
-    // report result clears the pause.
-    fetchResponse = events([{ type: "result", output: "Report body.", kind: "report", truncated: false }]);
-    await act(async () => {
-      await (getLatest() as { send: (t: string) => Promise<void> }).send("approve");
-    });
-    expect((getLatest() as { paused: boolean }).paused).toBe(false);
-  });
-
-  it("an error with status 409 clears paused; any other error keeps it", async () => {
-    stubToken();
-    let fetchResponse: Response;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((url: string) =>
-        Promise.resolve(
-          url === "/accounts/token/"
-            ? { ok: true, status: 200, json: async () => ({ access: "tok", expires_in: 900 }) } as unknown as Response
-            : fetchResponse,
-        ),
-      ),
-    );
-
-    const response = (event: object) => ({
-      ok: true,
-      status: 200,
-      body: new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
-          controller.close();
-        },
-      }),
-    }) as unknown as Response;
-
-    const getLatest = await renderHookProbe();
-    fetchResponse = response({ type: "pause", outline: ["One"], notice: "" });
-    await act(async () => {
-      await (getLatest() as { send: (t: string) => Promise<void> }).send("first");
-    });
-    expect((getLatest() as { paused: boolean }).paused).toBe(true);
-
-    // a 409 (stale resume) clears the pause
-    fetchResponse = response({ type: "error", status: 409, message: "gone" });
-    await act(async () => {
-      await (getLatest() as { send: (t: string) => Promise<void> }).send("resume attempt");
-    });
-    expect((getLatest() as { paused: boolean }).paused).toBe(false);
-
-    // a pause again, then an error with another status: kept
-    fetchResponse = response({ type: "pause", outline: ["One"], notice: "" });
-    await act(async () => {
-      await (getLatest() as { send: (t: string) => Promise<void> }).send("another report");
-    });
-    expect((getLatest() as { paused: boolean }).paused).toBe(true);
-    fetchResponse = response({ type: "error", status: 503, message: "down" });
-    await act(async () => {
-      await (getLatest() as { send: (t: string) => Promise<void> }).send("resume attempt");
-    });
-    expect((getLatest() as { paused: boolean }).paused).toBe(true);
-
-    // a transport failure keeps it too
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => Promise.reject(new Error("dropped"))),
-    );
-    await act(async () => {
-      await (getLatest() as { send: (t: string) => Promise<void> }).send("resume attempt");
-    });
-    expect((getLatest() as { paused: boolean }).paused).toBe(true);
-  });
-});
-
-// Helpers only.
-
-// Renders every streamed turn event, recording the wire body of the POST so
-// tests can assert whether the turn was a `{query}` or a `{resume}`.
+// Renders every streamed turn event, recording the wire body of each POST.
 function stubStreaming(payloads: object[][], postedBodies: unknown[] = []) {
   let index = 0;
   vi.stubGlobal(
@@ -211,7 +102,7 @@ describe("streaming token display", () => {
       [
         { type: "token", content: "First half. " },
         { type: "token", content: "Second half." },
-        { type: "result", output: "Full answer text.", kind: "answer", truncated: false },
+        { type: "result", output: "Full answer text.", truncated: false },
       ],
     ]);
     const getLatest = await renderHookProbe();
@@ -219,13 +110,12 @@ describe("streaming token display", () => {
       await (getLatest() as { send: (t: string) => Promise<void> }).send("What changed?");
     });
     const { messages } = getLatest() as {
-      messages: { role: string; text: string; kind?: string }[];
+      messages: { role: string; text: string }[];
     };
     const assistants = messages.filter((message) => message.role === "assistant");
     // One streamed bubble, not one per chunk, and no duplicated full text.
     expect(assistants).toHaveLength(1);
     expect(assistants[0]!.text).toBe("Full answer text.");
-    expect(assistants[0]!.kind).toBe("answer");
   });
 });
 
@@ -239,7 +129,7 @@ describe("turn boundaries", () => {
       ],
       [
         { type: "token", content: "Fresh." },
-        { type: "result", output: "Fresh.", kind: "answer", truncated: false },
+        { type: "result", output: "Fresh.", truncated: false },
       ],
     ]);
     const getLatest = await renderHookProbe();
@@ -304,7 +194,7 @@ describe("turn boundaries", () => {
             start(controller) {
               controller.enqueue(
                 new TextEncoder().encode(
-                  `data: ${JSON.stringify({ type: "token", content: "Fresh." })}\n\ndata: ${JSON.stringify({ type: "result", output: "Fresh.", kind: "answer", truncated: false })}\n\n`,
+                  `data: ${JSON.stringify({ type: "token", content: "Fresh." })}\n\ndata: ${JSON.stringify({ type: "result", output: "Fresh.", truncated: false })}\n\n`,
                 ),
               );
               controller.close();
@@ -367,7 +257,7 @@ describe("turn boundaries", () => {
       expect(getLatest().progress).toEqual([{ node: "a", label: "Step" }]),
     );
     await act(async () => {
-      stream.enqueue(frame({ type: "result", output: "A", kind: "answer", truncated: false }));
+      stream.enqueue(frame({ type: "result", output: "A", truncated: false }));
       stream.close();
       await turn;
     });
@@ -378,11 +268,11 @@ describe("turn boundaries", () => {
     stubStreaming([
       [
         { type: "progress", node: "a", label: "Turn one step" },
-        { type: "result", output: "A", kind: "answer", truncated: false },
+        { type: "result", output: "A", truncated: false },
       ],
       [
         { type: "progress", node: "b", label: "Turn two step" },
-        { type: "result", output: "B", kind: "answer", truncated: false },
+        { type: "result", output: "B", truncated: false },
       ],
     ]);
     const seen: string[][] = [];
@@ -414,7 +304,7 @@ describe("turn boundaries", () => {
     stubStreaming([
       [
         { type: "progress", node: "a", label: "Step" },
-        { type: "result", output: "A", kind: "answer", truncated: false },
+        { type: "result", output: "A", truncated: false },
       ],
     ]);
     const getLatest = await renderHookProbe();
@@ -436,21 +326,6 @@ describe("turn boundaries", () => {
       await getLatest().send("one");
     });
     expect(getLatest().progress).toEqual([]);
-  });
-
-  it("progress clears when a turn pauses", async () => {
-    stubStreaming([
-      [
-        { type: "progress", node: "a", label: "Step" },
-        { type: "pause", outline: ["One"], notice: "" },
-      ],
-    ]);
-    const getLatest = await renderHookProbe();
-    await act(async () => {
-      await getLatest().send("one");
-    });
-    expect(getLatest().progress).toEqual([]);
-    expect(getLatest().paused).toBe(true);
   });
 
   it("a 429 error frame keeps the backend's own message", async () => {
@@ -482,8 +357,8 @@ describe("turn boundaries", () => {
     const postedBodies: unknown[] = [];
     stubStreaming(
       [
-        [{ type: "result", output: "A", kind: "answer", truncated: false }],
-        [{ type: "result", output: "B", kind: "answer", truncated: false }],
+        [{ type: "result", output: "A", truncated: false }],
+        [{ type: "result", output: "B", truncated: false }],
       ],
       postedBodies,
     );
@@ -505,8 +380,8 @@ describe("turn boundaries", () => {
     const postedBodies: unknown[] = [];
     stubStreaming(
       [
-        [{ type: "result", output: "A", kind: "answer", truncated: false }],
-        [{ type: "result", output: "B", kind: "answer", truncated: false }],
+        [{ type: "result", output: "A", truncated: false }],
+        [{ type: "result", output: "B", truncated: false }],
       ],
       postedBodies,
     );
@@ -525,48 +400,20 @@ describe("turn boundaries", () => {
   });
 
   it("reset clears the conversation state", async () => {
-    stubStreaming([[{ type: "pause", outline: ["One"], notice: "" }]]);
+    stubStreaming([[{ type: "result", output: "A", truncated: false }]]);
     const getLatest = await renderHookProbe();
     await act(async () => {
       await (getLatest() as { send: (t: string) => Promise<void> }).send("one");
     });
-    expect((getLatest() as { paused: boolean }).paused).toBe(true);
     await act(async () => {
       (getLatest() as { reset: () => void }).reset();
     });
     const state = getLatest() as {
       messages: unknown[];
-      paused: boolean;
       progress: unknown[];
     };
     expect(state.messages).toEqual([]);
-    expect(state.paused).toBe(false);
     expect(state.progress).toEqual([]);
-  });
-});
-
-describe("the paused wire body", () => {
-  it("posts {resume} while paused and {query} otherwise", async () => {
-    const postedBodies: unknown[] = [];
-    stubStreaming([
-      [{ type: "pause", outline: ["One"], notice: "" }],
-      [{ type: "result", output: "Report.", kind: "report", truncated: false }],
-    ], postedBodies);
-    const getLatest = await renderHookProbe();
-    await act(async () => {
-      await (getLatest() as { send: (t: string) => Promise<void> }).send("ask");
-    });
-    expect((getLatest() as { paused: boolean }).paused).toBe(true);
-    await act(async () => {
-      await (getLatest() as { send: (t: string) => Promise<void> }).send("approve");
-    });
-    const bodies = postedBodies as { query?: string; resume?: string; thread_id?: string }[];
-    expect(bodies[0]).toEqual({ query: "ask", thread_id: bodies[0]!.thread_id });
-    expect(bodies[0]!.resume).toBeUndefined();
-    expect(bodies[1]!.resume).toBe("approve");
-    expect(bodies[1]!.query).toBeUndefined();
-    // The same thread id persists across both turns.
-    expect(bodies[1]!.thread_id).toBe(bodies[0]!.thread_id);
   });
 });
 

@@ -10,7 +10,7 @@ from agents.orchestrator.prompts import (
 
 @pytest.mark.parametrize(
     "tool_name",
-    ["run_expert", "run_deep_forecaster", "run_reporter"],
+    ["run_expert", "run_deep_forecaster"],
 )
 def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
     # Arrange
@@ -47,7 +47,6 @@ def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
         "never `run_deep_forecaster`",
         "not by the question's tense",
         'including a short follow-up such as "and Montenegro?"',
-        "turn the earlier answers into a briefing",
         '"the full picture"',
     ],
 )
@@ -84,7 +83,6 @@ def test_the_document_prompt_names_only_the_document_tool() -> None:
     research_tools = (
         "run_expert",
         "run_deep_forecaster",
-        "run_reporter",
     )
 
     # Act

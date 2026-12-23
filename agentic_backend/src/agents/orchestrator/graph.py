@@ -14,9 +14,9 @@ from shared.tracing import init_tracing
 
 
 def _route_after_tools(state: OrchestratorState) -> str:
-    # The report ends its own turn, and so does a document answer: the footer
-    # offers tools a document thread does not have.
-    if state.get("destination") in ("report", "document"):
+    # A document answer ends its own turn: the footer offers tools a document
+    # thread does not have.
+    if state.get("destination") == "document":
         return END
     return "supervisor"
 

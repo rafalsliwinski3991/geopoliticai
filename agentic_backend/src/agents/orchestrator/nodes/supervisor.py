@@ -45,12 +45,11 @@ from shared.tracing import start_span
 logger = logging.getLogger(__name__)
 
 # The argument that carries each tool's query; the other arguments never count as one.
-QUERY_ARGS = ("query", "question", "topic")
+QUERY_ARGS = ("query", "question")
 
 TOOL_DESTINATION_MAP: dict[str, Destination] = {
     "run_expert": "geopolitical",
     "run_deep_forecaster": "forecast",
-    "run_reporter": "report",
     "run_document": "document",
 }
 

@@ -24,9 +24,7 @@ async def run_orchestrator_fixed(input: dict[str, Any]) -> dict[str, Any]:
     if messages and hasattr(messages[0], "tool_calls") and messages[0].tool_calls:
         tc = messages[0].tool_calls[0]
         args = tc.get("args", {})
-        standalone_query = (
-            args.get("query") or args.get("question") or args.get("topic") or ""
-        )
+        standalone_query = args.get("query") or args.get("question") or ""
         search_query = args.get("search_query") or ""
 
     return {

@@ -30,11 +30,8 @@ async def run_expert(
     answer: str = result["answer"]
     source_count = len(result.get("sources", []))
 
-    expert_synthesis = [*(runtime.state.get("expert_synthesis") or []), answer]
-
     return Command(
         update={
-            "expert_synthesis": expert_synthesis,
             "messages": [
                 ToolMessage(
                     content=f"Synthesized verified research on '{query}' from {source_count} sources.",

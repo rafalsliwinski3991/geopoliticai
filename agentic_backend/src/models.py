@@ -4,21 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from pydantic import BaseModel, ConfigDict
-
-
-class OutlinePause(BaseModel):
-    """The outline a paused report waits on: the gate's `interrupt()` payload."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    # Deliberately no "kind" key: `result` frames use it for report/answer, and
-    # the pause frame built from this model is read by the same client handler.
-    outline: list[str]
-    notice: str
-    revisions_used: int
-    revisions_allowed: int
-
 
 @dataclass(frozen=True)
 class Candidate:

@@ -5,13 +5,7 @@ import { HttpError, ServerEvent, streamTurn } from "../lib/sse";
 
 export type Message =
   | { role: "user"; text: string }
-  | {
-      role: "assistant";
-      text: string;
-      kind: "answer" | "report";
-      truncated: boolean;
-      streaming?: boolean;
-    }
+  | { role: "assistant"; text: string; streaming?: boolean }
   | { role: "error"; text: string };
 
 const THREAD_ID_KEY = "politicalagent.thread_id";
@@ -21,7 +15,6 @@ const THREAD_ID_KEY = "politicalagent.thread_id";
 // daily-limit text is already user-facing, and any unknown status falls back
 // to the raw message.
 const PIPELINE_ERROR_COPY: Record<number, string> = {
-  409: "That report is no longer waiting for a decision. Ask again to start a new one.",
   422: "I couldn't find enough usable sources for that question. Try rephrasing it.",
   502: "Something went wrong while writing the answer. Please try again.",
   503: "A research service is temporarily unavailable. Please try again in a few minutes.",
@@ -65,16 +58,8 @@ export function loadThreadId(): string {
   }
 }
 
-// The paused rule the rewrite must preserve, stated so it cannot be lost:
-// clear `paused` on a `result` and on an `error` with status 409; keep it on
-// every other error and on any transport failure. A dropped connection says
-// nothing about server state — clearing it would turn the retry into a
-// `{query}` and destroy the pending report. A wrongly-kept `paused`
-// self-corrects, because a stale `{resume}` draws a 409.
 export function useConversation() {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [paused, setPaused] = useState(false);
-  const [outline, setOutline] = useState<string[]>([]);
   const [progress, setProgress] = useState<{ node: string; label: string }[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [document, setDocument] = useState<string | null>(null);
@@ -125,17 +110,13 @@ export function useConversation() {
       try {
         const token = await getAccessToken();
         for await (const event of streamTurn(
-          paused
-            ? { resume: text, thread_id: loadThreadId() }
-            : { query: text, thread_id: loadThreadId() },
+          { query: text, thread_id: loadThreadId() },
           token,
         )) {
           handle(event);
         }
       } catch (error) {
-        // Transport failure or an HTTP error before the stream opened. The
-        // paused state is deliberately untouched: a stale `{resume}` draws a
-        // 409, which is the case that clears it.
+        // Transport failure or an HTTP error before the stream opened.
         setMessages((previous) => [
           ...previous,
           {
@@ -147,8 +128,8 @@ export function useConversation() {
         ]);
       } finally {
         // Every way a turn can end must leave no message claiming to stream:
-        // a turn that died mid-answer (dropped connection, timeout, error or
-        // pause after tokens) otherwise leaks its flag into the next turn,
+        // a turn that died mid-answer (dropped connection, timeout or error
+        // after tokens) otherwise leaks its flag into the next turn,
         // whose first token would be appended to the old bubble.
         setMessages((previous) =>
           previous.map((message) =>
@@ -163,21 +144,18 @@ export function useConversation() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [paused],
+    [],
   );
 
   const reset = useCallback(() => {
     setMessages([]);
-    setPaused(false);
-    setOutline([]);
     setProgress([]);
     setIsLoading(false);
     setDocument(null);
   }, []);
 
   // Re-open a stored conversation from the threads API: the sidebar's
-  // selection replaces whatever is on screen, and a loaded turn is never
-  // paused — the pause/outlines belong to the working thread only.
+  // selection replaces whatever is on screen.
   const restore = useCallback(
     (
       threadId: string,
@@ -189,17 +167,10 @@ export function useConversation() {
         stored.map((message) =>
           message.role === "user"
             ? { role: "user" as const, text: message.text }
-            : {
-                role: "assistant" as const,
-                text: message.text,
-                kind: "answer" as const,
-                truncated: false,
-              },
+            : { role: "assistant" as const, text: message.text },
         ),
       );
       setDocument(attached);
-      setPaused(false);
-      setOutline([]);
       setProgress([]);
       setIsLoading(false);
     },
@@ -225,72 +196,20 @@ export function useConversation() {
               { ...last, text: last.text + event.content },
             ];
           }
-          return [
-            ...previous,
-            {
-              role: "assistant",
-              text: event.content,
-              kind: "answer" as const,
-              truncated: false,
-              streaming: true,
-            },
-          ];
-        });
-        break;
-      case "pause":
-        setPaused(true);
-        setOutline(event.outline);
-        // The streamed draft stops being a draft; the notice below it is the
-        // turn's real output. A pause without a notice appends nothing: an
-        // empty assistant bubble would render just a label and a blank block.
-        setMessages((previous) => {
-          const last = previous[previous.length - 1];
-          const closed =
-            last && last.role === "assistant" && last.streaming
-              ? [...previous.slice(0, -1), { ...last, streaming: false }]
-              : previous;
-          if (!event.notice) return closed;
-          return [
-            ...closed,
-            {
-              role: "assistant" as const,
-              text: event.notice,
-              kind: "answer" as const,
-              truncated: false,
-            },
-          ];
+          return [...previous, { role: "assistant", text: event.content, streaming: true }];
         });
         break;
       case "result":
-        setPaused(false);
         setMessages((previous) => {
           const last = previous[previous.length - 1];
           if (last && last.role === "assistant" && last.streaming) {
             const copy = previous.slice(0, -1);
-            return [
-              ...copy,
-              {
-                ...last,
-                text: event.output,
-                kind: event.kind,
-                truncated: event.truncated,
-                streaming: false,
-              },
-            ];
+            return [...copy, { ...last, text: event.output, streaming: false }];
           }
-          return [
-            ...previous,
-            {
-              role: "assistant",
-              text: event.output,
-              kind: event.kind,
-              truncated: event.truncated,
-            },
-          ];
+          return [...previous, { role: "assistant", text: event.output }];
         });
         break;
       case "error":
-        if (event.status === 409) setPaused(false);
         // An error after tokens invalidates the partial answer: a hard
         // pipeline failure must not leave half an answer sitting in the
         // transcript as ordinary output.
@@ -314,8 +233,6 @@ export function useConversation() {
 
   return {
     messages,
-    paused,
-    outline,
     progress,
     isLoading,
     document,

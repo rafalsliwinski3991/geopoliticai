@@ -1,19 +1,7 @@
 export type ServerEvent =
   | { type: "progress"; node: string; label: string }
   | { type: "token"; content: string }
-  | {
-      type: "pause";
-      outline: string[];
-      notice?: string;
-      revisions_used?: number;
-      revisions_allowed?: number;
-    }
-  | {
-      type: "result";
-      output: string;
-      kind: "answer" | "report";
-      truncated: boolean;
-    }
+  | { type: "result"; output: string; truncated: boolean }
   | { type: "error"; status?: number; message?: string };
 
 export class HttpError extends Error {
@@ -36,7 +24,7 @@ const STREAM_TIMEOUT_MS = 15 * 60 * 1000;
 const SSE_PREFIX = "data: ";
 
 export async function* streamTurn(
-  body: { query: string; thread_id: string } | { resume: string; thread_id: string },
+  body: { query: string; thread_id: string },
   token: string,
 ): AsyncGenerator<ServerEvent> {
   const controller = new AbortController();

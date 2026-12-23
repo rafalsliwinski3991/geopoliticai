@@ -265,25 +265,11 @@ p { margin: 0 0 1em; max-width: 68ch; }
   .progress b { display: block; color: var(--ink); font-weight: 500; }
   .caret { display: inline-block; width: 7px; height: 1em; background: var(--annot); vertical-align: -0.16em; }
 
-  /* The outline gate. */
+  /* The sign-in panel. */
   .gate {
     border-left: 2px solid var(--annot);
     padding: 2px 0 2px 18px;
   }
-  .gate ol { margin: 10px 0 14px 1.1em; padding: 0; line-height: 1.75; }
-  .gate-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .chip {
-    font: 500 var(--s-xs)/1 var(--ui);
-    padding: 9px 13px;
-    border: 1px solid var(--rule);
-    border-radius: 2px;
-    background: var(--paper-lift);
-    color: var(--ink);
-    cursor: pointer;
-  }
-  .chip:hover { border-color: var(--ink); }
-  .gate-hint { font-size: var(--s-xs); font-family: var(--label); color: var(--ink-soft); margin: 10px 0 0; }
-
   /* ── Composer ── */
   .composer { border-top: 1px solid var(--rule); padding: 16px 32px 22px; background: var(--paper-lift); }
   .composer-inner { max-width: 78rem; margin-inline: auto; }

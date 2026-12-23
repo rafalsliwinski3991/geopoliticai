@@ -22,7 +22,7 @@ deep_forecaster_tool_module = importlib.import_module(
 async def test_the_forecast_emits_a_notice_without_the_notes_store(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The tool needs only the question to announce and save the forecast."""
+    """The tool needs only the question to announce the forecast."""
     # Arrange
     emitted_events: list[dict[str, Any]] = []
     forecast_calls: list[str] = []
@@ -34,12 +34,7 @@ async def test_the_forecast_emits_a_notice_without_the_notes_store(
 
     monkeypatch.setattr(deep_forecaster_tool_module, "forecast", fake_forecast)
 
-    initial_state = {
-        "messages": [],
-        "forecast_data": [
-            {"question": "Earlier question?", "summary": "40% probability."},
-        ],
-    }
+    initial_state: dict[str, Any] = {"messages": []}
     runtime = make_tool_runtime(
         state=initial_state,
         tool_call_id="call_forecaster_789",
@@ -60,10 +55,6 @@ async def test_the_forecast_emits_a_notice_without_the_notes_store(
     assert emitted_events == [{"type": "notice", "text": forecast_verdict}]
 
     update = command.update
-    assert update["forecast_data"] == [
-        {"question": "Earlier question?", "summary": "40% probability."},
-        {"question": "Will country join alliance?", "summary": forecast_verdict},
-    ]
     assert len(update["messages"]) == 1
     message = update["messages"][0]
     assert isinstance(message, ToolMessage)
@@ -72,39 +63,6 @@ async def test_the_forecast_emits_a_notice_without_the_notes_store(
         message.content == "Delphi forecast on 'Will country join alliance?' completed."
     )
     assert message.artifact == {"text": forecast_verdict}
-
-
-@pytest.mark.anyio
-async def test_run_deep_forecaster_handles_empty_initial_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """When forecast_data is not present in initial state, run_deep_forecaster initializes
-    the list without error.
-    """
-    # Arrange
-    forecast_verdict = "50% probability."
-
-    async def fake_forecast(question: str) -> str:
-        return forecast_verdict
-
-    monkeypatch.setattr(deep_forecaster_tool_module, "forecast", fake_forecast)
-
-    runtime = make_tool_runtime(
-        state={"messages": []},
-        tool_call_id="call_empty_fc",
-    )
-
-    # Act
-    command = await run_deep_forecaster.ainvoke(
-        {"question": "Will event happen?", "asked_with": "forecast", "runtime": runtime}
-    )
-
-    # Assert
-    update = command.update
-    assert update["forecast_data"] == [
-        {"question": "Will event happen?", "summary": forecast_verdict}
-    ]
-    assert update["messages"][0].artifact == {"text": forecast_verdict}
 
 
 @pytest.mark.anyio

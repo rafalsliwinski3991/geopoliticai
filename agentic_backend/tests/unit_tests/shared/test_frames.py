@@ -3,14 +3,12 @@ from pydantic import ValidationError
 
 from agents.deep_forecaster.consts import progress as deep_forecaster_progress
 from agents.orchestrator.consts.progress import SEARCH_PROGRESS
-from agents.reporter.consts.progress import OUTLINE_PROGRESS, REPORT_PROGRESS
 from api import stream
 from shared.frames import (
     NODE_EVENT,
     ErrorFrame,
     Frame,
     NoticeEvent,
-    PauseFrame,
     ProgressFrame,
     ResultFrame,
     TokenFrame,
@@ -32,20 +30,8 @@ from shared.frames import (
             id="token",
         ),
         pytest.param(
-            PauseFrame(
-                outline=["Intro", "Analysis"],
-                notice="",
-                revisions_used=0,
-                revisions_allowed=2,
-            ),
-            'data: {"outline": ["Intro", "Analysis"], "notice": "", '
-            '"revisions_used": 0, "revisions_allowed": 2, "type": "pause"}\n\n',
-            id="pause",
-        ),
-        pytest.param(
-            ResultFrame(output="Done.", kind="answer", truncated=False),
-            'data: {"type": "result", "output": "Done.", "kind": "answer", '
-            '"truncated": false}\n\n',
+            ResultFrame(output="Done.", truncated=False),
+            'data: {"type": "result", "output": "Done.", "truncated": false}\n\n',
             id="result",
         ),
         pytest.param(
@@ -66,16 +52,6 @@ def test_each_frame_encodes_to_the_old_bytes(frame: Frame, expected: str) -> Non
 
     # Assert
     assert encoded == expected
-
-
-def test_a_pause_without_the_revision_counts_is_rejected() -> None:
-    """The gate always sends the counts, so a pause missing them is a producer bug."""
-    # Arrange
-    fields = {"outline": ["Intro"], "notice": "Nothing to report."}
-
-    # Act / Assert
-    with pytest.raises(ValidationError):
-        PauseFrame.model_validate(fields)
 
 
 @pytest.mark.parametrize(
@@ -147,18 +123,6 @@ def test_an_unknown_node_event_is_refused() -> None:
             'data: {"type": "progress", "node": "search_and_fetch", '
             '"label": "Searching and reading sources..."}\n\n',
             id="orchestrator search",
-        ),
-        pytest.param(
-            OUTLINE_PROGRESS,
-            'data: {"type": "progress", "node": "outline", '
-            '"label": "Reading the conversation..."}\n\n',
-            id="reporter outline",
-        ),
-        pytest.param(
-            REPORT_PROGRESS,
-            'data: {"type": "progress", "node": "write", '
-            '"label": "Writing the report..."}\n\n',
-            id="reporter write",
         ),
         pytest.param(
             ProgressFrame(

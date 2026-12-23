@@ -303,15 +303,13 @@ async def test_supervisor_pass_two_generates_dynamic_footer(
     dynamic_footer_text = (
         "**What next?**\n"
         "- Ask about NATO enhanced Forward Presence in Estonia (0 research turns)\n"
-        "- Generate a Delphi forecast (8 research turns)\n"
-        "- Generate a comprehensive report (1 research turn)"
+        "- Generate a Delphi forecast (8 research turns)"
     )
     expected_notice_chunk = (
         "\n\n---\n"
         "**What next?**\n"
         "- Ask about NATO enhanced Forward Presence in Estonia (0 research turns)\n"
-        "- Generate a Delphi forecast (8 research turns)\n"
-        "- Generate a comprehensive report (1 research turn)"
+        "- Generate a Delphi forecast (8 research turns)"
     )
 
     footer_fake = ScriptedChatModel([AIMessage(content=dynamic_footer_text)])
@@ -426,7 +424,6 @@ async def test_supervisor_rejects_an_empty_chat_answer(
     [
         ("run_expert", "geopolitical"),
         ("run_deep_forecaster", "forecast"),
-        ("run_reporter", "report"),
     ],
 )
 @pytest.mark.anyio

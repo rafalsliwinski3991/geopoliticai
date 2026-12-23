@@ -8,11 +8,11 @@ import {
 } from "./api/threads";
 import { mintThreadId, loadThreadId, storeThreadId, useConversation } from "./hooks/useConversation";
 import { Composer } from "./components/Composer";
-import { MessageView, OutlineCard } from "./components/MessageView";
+import { MessageView } from "./components/MessageView";
 import { Sidebar } from "./components/Sidebar";
 
 const WELCOME_INTRO =
-  "I am PoliticalAgent, a geopolitical research assistant. I can research questions at the level of detail you request, make Delphi council forecasts, and write structured reports from our conversation.";
+  "I am PoliticalAgent, a geopolitical research assistant. I can research questions at the level of detail you request and make Delphi council forecasts.";
 const WELCOME_POLISH_NOTE = "Możesz rozmawiać ze mną po angielsku lub po polsku.";
 
 type AuthState = "checking" | "ready" | "sign-in" | "error";
@@ -22,8 +22,6 @@ export default function App() {
   const [attempt, setAttempt] = useState(0);
   const {
     messages,
-    paused,
-    outline,
     progress,
     isLoading,
     document: attachedDocument,
@@ -293,7 +291,7 @@ export default function App() {
         </div>
         <div className="scroll">
           <section aria-label="Conversation" className="conv">
-            {messages.length === 0 && !paused && (
+            {messages.length === 0 && (
               <div className="row">
                 <div className="say">
                   <span className="who">PoliticalAgent</span>
@@ -320,13 +318,11 @@ export default function App() {
                 </div>
               </div>
             )}
-            {paused && <OutlineCard outline={outline} />}
           </section>
         </div>
         <Composer
           busy={isLoading}
           uploading={uploading}
-          paused={paused}
           document={attachedDocument}
           onSend={handleSend}
           onAttach={(file) => void attachDocument(file)}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from langchain_core.messages import AnyMessage, HumanMessage
 from langgraph.graph.message import add_messages
@@ -13,7 +13,7 @@ from typing_extensions import NotRequired, TypedDict
 from agents.document_handler import DocumentSearch
 from shared.text import squash_whitespace
 
-Destination = Literal["geopolitical", "deep", "forecast", "other", "report", "document"]
+Destination = Literal["geopolitical", "deep", "forecast", "other", "document"]
 
 
 @dataclass(frozen=True)
@@ -25,17 +25,10 @@ class OrchestratorContext:
 
 
 class OrchestratorState(TypedDict):
-    """The orchestrator's conversation state.
-
-    The specialist tools write their synthesis and forecasts into dedicated
-    channels beside the messages; the reporter reads them to know whether any
-    researched material exists.
-    """
+    """The orchestrator's conversation state."""
 
     messages: Annotated[list[AnyMessage], add_messages]
     destination: NotRequired[Destination]
-    expert_synthesis: NotRequired[list[str]]
-    forecast_data: NotRequired[list[dict[str, Any]]]
 
 
 def build_initial_orchestrator_state(query: str) -> OrchestratorState:

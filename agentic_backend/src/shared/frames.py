@@ -5,8 +5,7 @@ Nodes build `ProgressFrame`, `NoticeEvent` and `TokenFrame` and hand them to the
 `json.dumps(model_dump(exclude_none=True))`, which is byte-identical to the
 hand-built dicts it replaced (brainstorm 2026Oct22 Q5): fields are declared in
 the order those dicts wrote them, and an unset optional field is left out
-rather than written as null. The one exception is `PauseFrame`, which inherits
-`OutlinePause`'s fields and so writes `type` last. Studio carries these objects too: langgraph_api
+rather than written as null. Studio carries these objects too: langgraph_api
 serializes a Pydantic object through `model_dump()`.
 """
 
@@ -16,8 +15,6 @@ import json
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
-
-from models import OutlinePause
 
 
 class ProgressFrame(BaseModel):
@@ -46,18 +43,11 @@ class TokenFrame(BaseModel):
     content: str
 
 
-class PauseFrame(OutlinePause):
-    """The outline a paused report waits on; built from the gate's `interrupt()` payload."""
-
-    type: Literal["pause"] = "pause"
-
-
 class ResultFrame(BaseModel):
     """The turn's whole answer, once every token was sent."""
 
     type: Literal["result"] = "result"
     output: str
-    kind: Literal["report", "answer"]
     truncated: bool
 
 
@@ -69,7 +59,7 @@ class ErrorFrame(BaseModel):
     message: str
 
 
-Frame = ProgressFrame | TokenFrame | PauseFrame | ResultFrame | ErrorFrame
+Frame = ProgressFrame | TokenFrame | ResultFrame | ErrorFrame
 # A node's custom stream event. Validates a frame object or the plain dict a
 # test fake writes; anything else is not a node event (`api.stream._astream_answer`).
 NODE_EVENT: TypeAdapter[ProgressFrame | NoticeEvent | TokenFrame] = TypeAdapter(

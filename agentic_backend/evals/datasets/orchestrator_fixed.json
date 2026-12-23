@@ -1,5 +1,5 @@
 {
- "description": "The orchestrator's routing pass alone, on recorded conversations: 'destination' is where the last turn must go (other, geopolitical, report, or forecast), and on research routes 'standalone_query' is the rewrite the expert or forecaster would receive. Judges: routing_correct on every case, query_matches_expected where a rewrite is expected. Polish and third-language cases check the language rules; on a Polish research route 'search_query' is the English query handed to the expert (judge: search_query_matches_expected).",
+ "description": "The orchestrator's routing pass alone, on recorded conversations: 'destination' is where the last turn must go (other, geopolitical, or forecast), and on research routes 'standalone_query' is the rewrite the expert or forecaster would receive. Judges: routing_correct on every case, query_matches_expected where a rewrite is expected. Polish and third-language cases check the language rules; on a Polish research route 'search_query' is the English query handed to the expert (judge: search_query_matches_expected).",
  "cases": [
   {
    "name": "orchestrator-greeting",
@@ -62,29 +62,6 @@
    "expected": {
     "destination": "geopolitical",
     "standalone_query": "What sanctions has the European Union imposed on Iran since 2024?"
-   }
-  },
-  {
-   "name": "orchestrator-briefing-request-routes-to-report",
-   "description": "'Turn that into a briefing' after a NATO spending answer. The follow-up must route to 'report', showing a downstream artifact request is not treated as a fresh geopolitical question.",
-   "input": {
-    "messages": [
-     {
-      "role": "user",
-      "content": "What did NATO allies agree on defence spending at the Hague summit?"
-     },
-     {
-      "role": "assistant",
-      "content": "Allies agreed to a 5% of GDP target by 2035 [NATO](https://www.nato.int/cps/en/natohq/official_texts_236329.htm)."
-     },
-     {
-      "role": "user",
-      "content": "Turn that into a briefing"
-     }
-    ]
-   },
-   "expected": {
-    "destination": "report"
    }
   },
   {
