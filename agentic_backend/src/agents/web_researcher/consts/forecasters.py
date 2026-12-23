@@ -1,4 +1,4 @@
-"""The forecasters whose own writing the scouts collect (brainstorm 2026Sep30 Q2, Q8, Q15).
+"""The forecasters whose own writing `web_researcher` collects (brainstorm 2026Sep30 Q2, Q8, Q15).
 
 From `tmp/pl/geopolitical_forecasters.md`: who they are, where they publish,
 and what they cover. The list's strengths and weaknesses are the operator's
@@ -6,8 +6,8 @@ notes and reach no agent (Q8); council members never see this list at all
 (Q2). Carlo Masala publishes only on X, which has no route yet (Q17), so he
 is not here; the list names no X handles. Brahma Chellaney's column is at
 project-syndicate.org (F9). `search_name` is prefixed to every query, so an
-institution's site returns that person's pages; `language` is what the scout
-queries in.
+institution's site returns that person's pages; `language` is what
+`web_researcher` queries in.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Forecaster:
-    """One forecaster, as the lead chooses them and a scout searches them."""
+    """One forecaster, as `web_researcher` chooses and searches them."""
 
     id: str
     name: str

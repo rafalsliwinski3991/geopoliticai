@@ -108,7 +108,9 @@ incidental:
 Alembic `0006` drops `agentic.document_chunks`, the table of the removed document mode. The
 deploy's snapshot, taken first, is the only copy. Alembic `0004` still creates the `vector`
 extension on a fresh database, so the role needs `CREATE EXTENSION vector` (Compose's
-`POSTGRES_USER` is the cluster superuser).
+`POSTGRES_USER` is the cluster superuser). The old `web-backend` still deletes from that table, so
+between `0006` and the final `up` deleting a conversation or an account fails and rolls back; it
+works again once the new `web-backend` runs.
 
 Do not add a migrate-on-start hook to the `web-backend` container: two
 replicas would race. Before the Basic Auth cutover (`users-auth/07`), run the
@@ -193,7 +195,7 @@ existing retention policy.
 7. Run the first deploy. Then switch renewals to the nginx webroot, with no downtime:
    `sudo certbot reconfigure --cert-name politicalagent.eu --webroot -w /var/www/certbot --deploy-hook "docker exec geopoliticai-frontend-1 nginx -s reload"`,
    and confirm with `sudo certbot renew --dry-run`.
-8. After the first deploy, open github.com → your profile → Packages and confirm the five
+8. After the first deploy, open github.com → your profile → Packages and confirm the four
    `geopoliticai-*` packages are **private** and linked to this repository.
 
 Phoenix is at `https://politicalagent.eu/phoenix/`, behind the same

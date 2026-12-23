@@ -39,6 +39,9 @@ holds them.
 - A follow-up can be answered from stored pages without a new search.
 - The orchestrator rewrites the specialist's answer, so it can change a link or a vote count. The
   evals check both. This risk is accepted.
+- A turn that fails after its forecast was written refunds the user, and the forecast stays in the
+  conversation, where a follow-up can read it. This is accepted: `MAX_DAILY_REFUND_UNITS` caps
+  refunds at one forecast per user per day.
 - Whether a question is researched is the model's choice within the rules above, so cost and
   latency vary per question.
 - Stored pages make checkpoints larger.

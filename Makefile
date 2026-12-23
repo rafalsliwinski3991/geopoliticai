@@ -82,8 +82,6 @@ test-web-backend:
 test-web-integration:
 	$(DJANGO_HOST_ENV) uv run --directory web_backend python manage.py test tests.integration_tests
 
-# Unit tests only; the container tests run inside the image (CLAUDE.md, Commands).
-
 # Skills excluded from the copied and linked ports. Copilot CLI discovers
 # `e2e` directly in .claude/skills; `swarm` needs the Claude-only PTC runtime.
 SKIP_SKILLS := swarm e2e

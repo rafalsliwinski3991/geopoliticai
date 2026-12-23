@@ -52,10 +52,10 @@ router = APIRouter(prefix="/api")
 MAX_QUERY_LENGTH = 2_000
 # The two frames the delivery layer owns, because both are facts about
 # delivery rather than about a node: this one fires before the graph is
-# touched at all (so it survives a failure inside `_turn_input`), and
-# ANSWER_PROGRESS fires when the first character is about to reach the
-# browser. Every *node*-scoped label now lives with its node, in that agent's
-# `consts/progress.py`, and arrives here as a forwarded custom event.
+# touched at all, and ANSWER_PROGRESS fires when the first character is about
+# to reach the browser. Every *node*-scoped label now lives with its node, in
+# that agent's `consts/progress.py`, and arrives here as a forwarded custom
+# event.
 THINKING_PROGRESS = ProgressFrame(node="orchestrator", label="Thinking...")
 ANSWER_PROGRESS = ProgressFrame(node="answer", label="Writing the answer...")
 
@@ -197,7 +197,6 @@ async def run_pipeline_stream_endpoint(
     bind_log_context(thread_id=payload.thread_id, user_id=identity.user_id)
     bind_trace_user(identity.user_id)
     enforce_rate_limit(request, identity)
-    # No checkpoint read happens here: see `_turn_input`.
     pool: AsyncConnectionPool[AsyncConnection[DictRow]] = request.app.state.pool
     graph = request.app.state.graph
     # No pre-routing quota check here: before the orchestrator runs, the endpoint

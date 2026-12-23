@@ -146,9 +146,10 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
   breaks a rule. The wall cap runs the forecast in its own task
   (`capped_run.run_under_time_limits`) and cancels it repeatedly, because smoke gate F3 saw a hung
   run outlive an in-frame `asyncio.timeout`.
-- Every model call goes through OpenRouter. `services.llm` builds the models and sends the thread
-  id as `session_id`, which keeps a conversation on the provider holding its cached prompts; put a
-  prompt's fixed text first and its changing text last.
+- Every model call goes through OpenRouter. `services.llm` builds the models, except the council's,
+  which `council/members.py` builds. Both send the thread id as `session_id`, which keeps a
+  conversation on the provider holding its cached prompts; put a prompt's fixed text first and its
+  changing text last.
 
 ## API and streaming
 
@@ -201,7 +202,8 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
 
 - In `agentic_backend/`, unit tests mirror the source: `src/<path>/<name>.py` is tested in
   `tests/unit_tests/<path>/test_<name>.py`, every test directory has an `__init__.py`, and each
-  agent's compiled graph has its own `test_graph.py`. Frontend unit tests are Vitest in
+  agent's compiled graph has its own `test_graph.py`. Two agents are tested through their graphs in
+  `test_agent.py` instead: the orchestrator, with its `turn.py` and `tools/`, and the expert. Frontend unit tests are Vitest in
   `frontend/chat/`. Every test follows the `rs-unit-tests` skill, including its review-blocking
   `# Arrange`, `# Act`, and `# Assert` sections.
 - End-to-end tests are a Playwright project in `e2e/`; run its commands from there. People edit only
@@ -219,11 +221,13 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
   `evals.yml` reads those lists and runs each eval as its own parallel job.
 - The runner reads an eval's kind from its name. A fixed eval (`*_fixed`) feeds the agent inputs
   written in advance: conversations and recorded, synthetic pages, never fetched article text;
-  `record_specialists` stands in for the orchestrator's specialists. A live eval (`*_live`) needs the Brave key and reads today's pages:
-  `expert_live` on hand-written questions about settled past events and `deep_forecaster_live` on
-  questions users asked, under the forecast's wall cap. The models are called live in both.
+  `record_specialists` stands in for the orchestrator's specialists and `replay_web` for the
+  researcher's search and page fetches. A live eval (`*_live`) needs the Brave key and reads today's
+  pages: `web_researcher_live` on both source lists, `expert_live` on hand-written questions about
+  settled past events, and `deep_forecaster_live` on questions users asked, under the forecast's wall
+  cap. The models are called live in both.
 - A dataset is `{description, cases}`; a case has `name`, `description`, `input` (keys `query`,
-  `messages`, `sources`), and, in a fixed eval only, `expected`, whose present keys are
+  `messages`, `sources`, `source_list`), and, in a fixed eval only, `expected`, whose present keys are
   the checks; `test_datasets.py` fails on a key the eval's judges do not list in `EXPECTED_KEYS`. A
   failed live run is a report row judged by `finished_or_outside` (`outside` only for a provider
   outage), not a crash.

@@ -3,8 +3,8 @@
 The rules CLAUDE.md's Quota section states, in one module: one commit at a time
 per user, the advisory headroom read for a costly turn, the site charged before
 the user, and the capped refund of a failed turn. `api.stream._generate` calls
-`charge_turn` once the classifier picks a research branch and `refund_turn` on
-every error frame.
+`charge_turn` when one of the orchestrator's tools starts paid work and
+`refund_turn` on every error frame.
 """
 
 from __future__ import annotations
@@ -80,8 +80,8 @@ async def charge_turn(
 ) -> Charge:
     """Charge one research turn to the site, then to the user; raise when either is full.
 
-    `destination` is the classifier's branch; None (test fakes) is a one-unit
-    turn.
+    `destination` is what the calling tool charges for, `geopolitical` or
+    `forecast`; None (test fakes) is a one-unit turn.
     """
     cost, refusal = (
         COSTLY_DESTINATIONS.get(destination, ONE_UNIT) if destination else ONE_UNIT
@@ -89,7 +89,7 @@ async def charge_turn(
     async with _turn_lock(user_id):
         if cost > 1:
             # Advisory headroom check before the site is charged (plan review):
-            # without it, a user at 17/20 retrying a costly request (deep or
+            # without it, a user at 17/20 retrying a costly request (a
             # forecast) spends its cost in site units per refused retry, and a
             # few dozen retries exhaust the 500-unit site ceiling for everyone.
             # The user upsert below still decides; this read only stops the

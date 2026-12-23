@@ -1,8 +1,8 @@
 """Deep forecaster's own hardcoded config.
 
 Same rule as `agents/expert/config.py`: edited here directly, passed
-explicitly, never read from the environment. Whose writing the scouts read is
-editorial data in `agents/web_researcher/consts/forecasters.py`.
+explicitly, never read from the environment. Whose writing `web_researcher`
+reads is editorial data in `agents/web_researcher/consts/forecasters.py`.
 """
 
 from __future__ import annotations

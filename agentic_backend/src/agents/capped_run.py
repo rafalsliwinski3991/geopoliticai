@@ -1,6 +1,6 @@
 """Running a graph with no checkpointer under a wall cap, with one error boundary.
 
-The forecast and its research step run a graph this way (brainstorm 2026Oct22 Q4).
+The forecast and `web_researcher` run a graph this way (brainstorm 2026Oct22 Q4).
 `run_under_time_limits` moved here from `deep_forecaster/time_limits.py` unchanged: in smoke gate F3, run 1
 (2026-10-01), an in-frame `asyncio.timeout` did not end a deepagents run whose
 model call hung, so the limit runs the work in a dedicated task and cancels that

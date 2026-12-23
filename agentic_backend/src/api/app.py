@@ -34,8 +34,9 @@ from shared.tracing import init_tracing
 
 logger = logging.getLogger(__name__)
 
-# Explicit msgpack allow-list (POLI-16): the expert subgraph checkpoints
-# `models.Source`; every other custom type is refused rather than rebuilt.
+# Explicit msgpack allow-list (POLI-16): `OrchestratorState` checkpoints
+# `models.Source` in `news_pages` and `forecaster_pages`; every other custom
+# type is refused rather than rebuilt.
 # LangChain messages and primitives are always allowed.
 CHECKPOINT_SERDE = JsonPlusSerializer(allowed_msgpack_modules=[("models", "Source")])
 
