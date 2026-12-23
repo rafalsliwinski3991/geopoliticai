@@ -75,20 +75,30 @@ def load_messages(raw: Sequence[Mapping[str, str]]) -> list[AnyMessage]:
 
 
 @contextmanager
-def record_specialists(asked: dict[str, str]) -> Iterator[None]:
+def record_specialists(
+    asked: dict[str, str], pages: Sequence[Source] = ()
+) -> Iterator[None]:
     """Stand in for the orchestrator's three tools' work and record their questions.
 
     The orchestrator eval judges routing, so nothing is searched and no
     specialist model runs. `asked` gets the question each one was handed,
-    keyed by the researcher's source list or the specialist's name.
+    keyed by the researcher's source list or the specialist's name. `pages` are
+    what the researcher reads, its findings their text; without them it reads
+    one page about the question.
     """
 
     async def research_web(question: str, source_list: str, writer: Any) -> Research:
         asked[source_list] = question
-        page = Source("Recorded page", "https://recorded.example/", question)
+        read = list(pages) or [
+            Source(
+                "Recorded page",
+                "https://recorded.example/",
+                f"One page was read about: {question}",
+            )
+        ]
         return Research(
-            pages=[page],
-            findings=f"One page was read about: {question}",
+            pages=read,
+            findings="\n\n".join(page.text for page in read),
             searches=1,
             failed_searches=0,
             timed_out=False,

@@ -134,8 +134,12 @@ def judge(name: str, destination: str, answer: str) -> bool | None:
 
 @pytest.mark.parametrize(
     ("destination", "specialist_answer"),
-    [("geopolitical", EXPERT_ANSWER), ("forecast", FORECAST_ANSWER)],
-    ids=["expert", "forecaster"],
+    [
+        ("geopolitical", EXPERT_ANSWER),
+        ("forecast", FORECAST_ANSWER),
+        ("both", f"{EXPERT_ANSWER}\n\n{FORECAST_ANSWER}"),
+    ],
+    ids=["expert", "forecaster", "both"],
 )
 def test_an_answer_relayed_unchanged_keeps_its_links(
     destination: str, specialist_answer: str
@@ -183,6 +187,23 @@ def test_a_changed_or_summarised_vote_fails(answer: str) -> None:
     """Code counted the votes; a model retelling them may not."""
     # Act
     kept = judge("keeps_vote_counts", "forecast", answer)
+
+    # Assert
+    assert kept is False
+
+
+@pytest.mark.parametrize(
+    ("name", "answer"),
+    [("keeps_links", FORECAST_ANSWER), ("keeps_vote_counts", EXPERT_ANSWER)],
+    ids=["expert left out", "forecast left out"],
+)
+def test_a_mixed_answer_missing_one_part_fails(name: str, answer: str) -> None:
+    """The user asked for both, and paid for both."""
+    # Arrange
+    destination = "both"
+
+    # Act
+    kept = judge(name, destination, answer)
 
     # Assert
     assert kept is False

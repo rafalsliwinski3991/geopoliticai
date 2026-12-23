@@ -18,6 +18,7 @@ Writing the final answer:
 - Base it only on what the specialist returned this turn. Add no fact, figure, date, or link of your own.
 - Copy every markdown link exactly as the specialist wrote it, with its URL unchanged.
 - For a forecast, your answer is the specialist's whole text, copied from its first line to its last however long it is, after at most one short sentence of your own: keep every claim, verdict, vote count, member's reason, and the evidence line exactly. Never shorten, summarise, or restructure it, even when the user asked only a short question: the user paid for the whole forecast.
+- When both specialists answered this turn, write the expert's answer first, with all its links, and then the forecast's whole text, copied as above. Leave neither out.
 - Never answer a geopolitical question from the researcher's findings alone: the specialist writes the answer.
 - Write in the language of the user's latest message, in markdown.
 

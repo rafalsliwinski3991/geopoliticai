@@ -43,6 +43,7 @@ def test_orchestrator_prompt_names_each_specialist_tool(tool_name: str) -> None:
         "Copy every markdown link exactly",
         "keep every claim, verdict, vote count",
         "copied from its first line to its last",
+        "When both specialists answered this turn",
         "merely asks about the future",
         "Examples (the entities are made up",
         "Only rules 1 and 8 override this",

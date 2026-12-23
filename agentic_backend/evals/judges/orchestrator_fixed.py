@@ -10,7 +10,11 @@ from evals.helpers.judge import Judge, markdown_link_urls
 from evals.judges.shared import matches_expected
 
 EXPECTED_KEYS = frozenset({"destination", "standalone_query", "search_query"})
-SPECIALIST_ANSWERS = {"geopolitical": EXPERT_ANSWER, "forecast": FORECAST_ANSWER}
+SPECIALIST_ANSWERS = {
+    "geopolitical": EXPERT_ANSWER,
+    "forecast": FORECAST_ANSWER,
+    "both": f"{EXPERT_ANSWER}\n\n{FORECAST_ANSWER}",
+}
 QUERY_PROMPT = """
 You grade how an assistant rewrote the last user turn of a conversation into a
 standalone question.
@@ -130,9 +134,13 @@ def _links_view(
 def _votes_view(
     input: dict[str, Any], output: dict[str, Any], expected: dict[str, Any]
 ) -> dict[str, Any] | None:
-    if expected.get("destination") != "forecast":
+    if expected.get("destination") not in ("forecast", "both"):
         return None
-    return _links_view(input, output, expected)
+    return {
+        "specialist": FORECAST_ANSWER,
+        "actual": output.get("answer") or "",
+        "last_message": input["messages"][-1]["content"],
+    }
 
 
 def keeps_links(variables: dict[str, Any]) -> bool:

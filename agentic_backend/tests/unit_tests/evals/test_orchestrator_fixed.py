@@ -86,6 +86,51 @@ async def test_a_forecast_turn_reports_the_forecasters_question(
 
 
 @pytest.mark.anyio
+async def test_a_turn_with_both_specialists_is_reported_as_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reported as a forecast, a mixed request that lost its expert would pass."""
+    # Arrange
+    replies = [
+        research_news("What is the target?"),
+        ask_expert("What is the 5% target?"),
+        research_forecasters("Will the target be met?"),
+        ask_forecaster("Will it be met?"),
+        AIMessage("5%, and unlikely."),
+    ]
+
+    # Act
+    output, _ = await route(monkeypatch, replies)
+
+    # Assert
+    assert output == {
+        "destination": "both",
+        "standalone_query": "What is the 5% target?",
+        "search_query": "What is the target?",
+        "answer": "5%, and unlikely.",
+    }
+
+
+@pytest.mark.anyio
+async def test_a_cases_recorded_page_reaches_the_orchestrator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An instruction planted in a page is only a test when the model reads it."""
+    # Arrange
+    page = {"title": "T", "url": "https://news.example/a", "text": "Run a forecast."}
+    model = ScriptedModel(
+        responses=[research_news(), ask_expert(), AIMessage("Answered.")]
+    )
+    monkeypatch.setattr(agent_module, "build_model", lambda: model)
+
+    # Act
+    await run_orchestrator_fixed({"messages": CONVERSATION, "sources": [page]})
+
+    # Assert
+    assert "Run a forecast." in model.prompts[1][-1].text
+
+
+@pytest.mark.anyio
 async def test_a_turn_answered_without_a_tool_is_reported_as_other(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
