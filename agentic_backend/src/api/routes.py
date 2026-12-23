@@ -32,7 +32,7 @@ from shared.config import (
     bind_log_context,
 )
 
-# The supervisor's tools, whose results are never shown as messages.
+# The orchestrator's tools, whose results are never shown as messages.
 TOOL_NAMES = frozenset({"web_researcher", "expert", "deep_forecaster"})
 
 logger = logging.getLogger(__name__)
@@ -104,7 +104,7 @@ async def _thread_messages(graph: Any, thread_id: str) -> list[ChatMessage]:
         if msg.type == "human":
             rendered.append(ChatMessage(role="user", text=msg.text))
         elif isinstance(msg, ToolMessage):
-            # The supervisor's tools hand it material; its own reply is the
+            # The orchestrator's tools hand it material; its own reply is the
             # answer. Only a conversation from before the cutover kept answers
             # in tool results.
             if msg.name in TOOL_NAMES:

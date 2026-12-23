@@ -1,4 +1,4 @@
-# 3. The supervisor starts research before a specialist
+# 3. The orchestrator starts research before a specialist
 
 **Date:** 2026-12-23
 **Status:** Accepted
@@ -14,10 +14,10 @@ path.
 
 ## Decision
 
-The supervisor is a LangChain `create_agent` with three tools: `web_researcher`, `expert`, and
-`deep_forecaster`. Only `web_researcher` searches and reads. The supervisor calls it for one source
+The orchestrator is a LangChain `create_agent` with three tools: `web_researcher`, `expert`, and
+`deep_forecaster`. Only `web_researcher` searches and reads. The orchestrator calls it for one source
 list, `news` or `forecasters`, and then calls the specialist that writes from what was stored. The
-conversation state holds the latest pages per list, and a new search replaces them. The supervisor
+conversation state holds the latest pages per list, and a new search replaces them. The orchestrator
 writes every final answer and streams it. Code holds these rules:
 
 - each specialist runs at most once per turn, `web_researcher` at most once per list;
@@ -36,7 +36,7 @@ holds them.
 ## Consequences
 
 - A follow-up can be answered from stored pages without a new search.
-- The supervisor rewrites the specialist's answer, so it can change a link or a vote count. The
+- The orchestrator rewrites the specialist's answer, so it can change a link or a vote count. The
   evals check both. This risk is accepted.
 - Whether a question is researched is the model's choice within the rules above, so cost and
   latency vary per question.

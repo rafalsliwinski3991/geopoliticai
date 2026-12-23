@@ -1,4 +1,4 @@
-"""The supervisor: a `create_agent` that picks tools and writes every answer."""
+"""The orchestrator: a `create_agent` that picks tools and writes every answer."""
 
 from __future__ import annotations
 
@@ -14,16 +14,16 @@ from langchain_core.outputs import ChatResult
 from agents.orchestrator.config import (
     HISTORY_WINDOW_MESSAGES,
     MAX_MODEL_CALLS,
-    SUPERVISOR_LLM_SETTINGS,
+    ORCHESTRATOR_LLM_SETTINGS,
 )
-from agents.orchestrator.prompts import SUPERVISOR_SYSTEM_PROMPT
+from agents.orchestrator.prompts import ORCHESTRATOR_SYSTEM_PROMPT
 from agents.orchestrator.state import OrchestratorContext, OrchestratorState
 from agents.orchestrator.tools import ALL_TOOLS
 from agents.orchestrator.turn import (
     NEEDS_RESEARCH,
     RESEARCHED,
-    current_turn,
     find_noted,
+    get_current_turn,
 )
 from services.llm import build_openrouter_model
 from shared.errors import LLMInvocationError
@@ -45,8 +45,8 @@ class _UnbuiltModel(BaseChatModel):
 
 
 def build_model() -> BaseChatModel:
-    """Return the supervisor's model; its tokens are the streamed answer."""
-    return build_openrouter_model(SUPERVISOR_LLM_SETTINGS, user_facing=True)
+    """Return the orchestrator's model; its tokens are the streamed answer."""
+    return build_openrouter_model(ORCHESTRATOR_LLM_SETTINGS, user_facing=True)
 
 
 def _cancel_unanswered_tool_calls(unanswered: dict[str, str]) -> list[ToolMessage]:
@@ -63,7 +63,7 @@ def _cancel_unanswered_tool_calls(unanswered: dict[str, str]) -> list[ToolMessag
 
 
 def window_history(messages: list[AnyMessage]) -> list[AnyMessage]:
-    """Return the history the supervisor is sent.
+    """Return the history the orchestrator is sent.
 
     - A conversation from before the cutover keeps its specialists' answers in
       `artifact["text"]`, which replaces the placeholder content.
@@ -94,8 +94,8 @@ def window_history(messages: list[AnyMessage]) -> list[AnyMessage]:
     return window
 
 
-class SupervisorRules(AgentMiddleware[OrchestratorState, OrchestratorContext]):
-    """The rules code holds around each of the supervisor's model calls."""
+class OrchestratorRules(AgentMiddleware[OrchestratorState, OrchestratorContext]):
+    """The rules code holds around each of the orchestrator's model calls."""
 
     async def awrap_model_call(
         self,
@@ -105,19 +105,19 @@ class SupervisorRules(AgentMiddleware[OrchestratorState, OrchestratorContext]):
         ],
     ) -> ModelResponse[Any]:
         """Window the history, call the model, and refuse an unusable reply."""
-        turn = current_turn(request.messages)
+        turn = get_current_turn(request.messages)
         calls_made = sum(isinstance(message, AIMessage) for message in turn)
         window = window_history(list(request.messages))
-        with start_span("supervisor") as span:
+        with start_span("orchestrator") as span:
             span.set_attributes(
                 {
-                    "supervisor.model": SUPERVISOR_LLM_SETTINGS.model,
-                    "supervisor.model_call": calls_made + 1,
-                    "supervisor.history_messages": len(window),
+                    "orchestrator.model": ORCHESTRATOR_LLM_SETTINGS.model,
+                    "orchestrator.model_call": calls_made + 1,
+                    "orchestrator.history_messages": len(window),
                 }
             )
             if calls_made >= MAX_MODEL_CALLS:
-                span.set_attribute("supervisor.refused", "model_call_cap")
+                span.set_attribute("orchestrator.refused", "model_call_cap")
                 raise LLMInvocationError("Model did not finish the turn.")
             try:
                 response = await handler(
@@ -133,15 +133,15 @@ class SupervisorRules(AgentMiddleware[OrchestratorState, OrchestratorContext]):
             reply = response.result[0]
             assert isinstance(reply, AIMessage)
             if reply.invalid_tool_calls:
-                span.set_attribute("supervisor.refused", "unparseable_tool_call")
+                span.set_attribute("orchestrator.refused", "unparseable_tool_call")
                 raise LLMInvocationError(
                     "Model returned a tool call it could not parse."
                 )
             if reply.tool_calls:
                 span.set_attributes(
                     {
-                        "supervisor.tool": reply.tool_calls[0]["name"],
-                        "supervisor.dropped_calls": len(reply.tool_calls) - 1,
+                        "orchestrator.tool": reply.tool_calls[0]["name"],
+                        "orchestrator.dropped_calls": len(reply.tool_calls) - 1,
                     }
                 )
                 response.result[0] = reply.model_copy(
@@ -149,20 +149,20 @@ class SupervisorRules(AgentMiddleware[OrchestratorState, OrchestratorContext]):
                 )
                 return response
             if not reply.text.strip():
-                span.set_attribute("supervisor.refused", "empty_answer")
+                span.set_attribute("orchestrator.refused", "empty_answer")
                 raise LLMInvocationError("Model returned an empty answer.")
             messages = request.messages
             if find_noted(messages, NEEDS_RESEARCH) - find_noted(messages, RESEARCHED):
-                span.set_attribute("supervisor.refused", "unresearched_answer")
+                span.set_attribute("orchestrator.refused", "unresearched_answer")
                 raise LLMInvocationError(
                     "Model answered without the research it was told to do."
                 )
-            span.set_attribute("supervisor.tool", "")
+            span.set_attribute("orchestrator.tool", "")
         return response
 
 
 def build_graph(checkpointer: Any | None = None) -> Any:
-    """Construct and compile the supervisor agent.
+    """Construct and compile the orchestrator agent.
 
     The checkpointer is supplied by the caller, never built here:
     `make test` and `langgraph dev` must keep working with no database. A tool's
@@ -171,8 +171,8 @@ def build_graph(checkpointer: Any | None = None) -> Any:
     return create_agent(
         _UnbuiltModel(),
         ALL_TOOLS,
-        system_prompt=SUPERVISOR_SYSTEM_PROMPT,
-        middleware=[SupervisorRules()],
+        system_prompt=ORCHESTRATOR_SYSTEM_PROMPT,
+        middleware=[OrchestratorRules()],
         state_schema=OrchestratorState,
         context_schema=OrchestratorContext,
         checkpointer=checkpointer,

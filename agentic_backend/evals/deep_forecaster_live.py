@@ -90,7 +90,7 @@ async def run_deep_forecaster_live(input: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
 
     async def research() -> None:
-        """Read the forecasters' pages, as the supervisor's researcher does."""
+        """Read the forecasters' pages, as the orchestrator's researcher does."""
         found = await research_web(input["query"], "forecasters", lambda _: None)
         state["sources"] = found.pages
         state["research"] = ResearchOutcome(

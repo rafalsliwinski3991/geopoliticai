@@ -33,7 +33,7 @@ EVERY_SOURCE = [
 
 
 def test_there_are_two_lists_the_researcher_can_search() -> None:
-    """The supervisor names one of these per research call."""
+    """The orchestrator names one of these per research call."""
     # Arrange
     expected = {"news", "forecasters"}
 

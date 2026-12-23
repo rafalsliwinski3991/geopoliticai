@@ -1,6 +1,6 @@
 """Whole turns through the endpoint and the real orchestrator graph.
 
-The supervisor's model is scripted and the three specialists are faked, so
+The orchestrator's model is scripted and the three specialists are faked, so
 these hold the rules that span the graph, the stream, and the quota.
 """
 
@@ -85,7 +85,7 @@ async def test_a_greeting_streams_the_answer_and_charges_nothing(
 
 
 @pytest.mark.anyio
-async def test_a_research_turn_answers_with_the_supervisors_text(
+async def test_a_research_turn_answers_with_the_orchestrators_text(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
     quota: RecordingQuota,
@@ -237,7 +237,7 @@ async def test_a_failed_turn_with_two_charges_refunds_the_larger_one_first(
     assert quota.refunds() == [("refund", 1, CHARGE_DAY, FORECAST_TURN_COST)]
 
 
-def test_only_the_supervisors_model_node_writes_the_answer() -> None:
+def test_only_the_orchestrators_model_node_writes_the_answer() -> None:
     """A second node in this set would print a specialist's text twice."""
     # Arrange
     expected = frozenset({"model"})

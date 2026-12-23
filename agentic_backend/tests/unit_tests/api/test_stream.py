@@ -373,10 +373,10 @@ async def test_astream_answer_forwards_an_unstreamed_answer_as_a_token() -> None
 
 
 @pytest.mark.anyio
-async def test_astream_answer_does_not_repeat_a_streamed_supervisor_answer(
+async def test_astream_answer_does_not_repeat_a_streamed_orchestrator_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Chunks then the completed message from `supervisor` must reach the browser once."""
+    """Chunks then the completed message from `orchestrator` must reach the browser once."""
     # Arrange
 
     metadata = {"langgraph_node": "model"}

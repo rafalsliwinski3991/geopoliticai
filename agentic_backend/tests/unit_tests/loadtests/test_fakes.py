@@ -40,26 +40,26 @@ USERS = 6
 ROUNDS = 2
 
 
-def test_the_supervisor_fake_routes_a_research_query_to_the_expert() -> None:
+def test_the_orchestrator_fake_routes_a_research_query_to_the_expert() -> None:
     """The research turn must reach the researcher, or the load never touches
     search, page extraction, or the quota charge."""
     # Arrange
-    supervisor = FakeChatModel().bind_tools(ALL_TOOLS)
+    orchestrator = FakeChatModel().bind_tools(ALL_TOOLS)
 
     # Act
-    reply = supervisor.invoke([HumanMessage(RESEARCH_QUERY)])
+    reply = orchestrator.invoke([HumanMessage(RESEARCH_QUERY)])
 
     # Assert
     assert [call["name"] for call in reply.tool_calls] == ["web_researcher"]
 
 
-def test_the_supervisor_fake_answers_small_talk_itself() -> None:
+def test_the_orchestrator_fake_answers_small_talk_itself() -> None:
     """A query without the research keyword is a free chat turn."""
     # Arrange
-    supervisor = FakeChatModel().bind_tools(ALL_TOOLS)
+    orchestrator = FakeChatModel().bind_tools(ALL_TOOLS)
 
     # Act
-    reply = supervisor.invoke([HumanMessage("Hello there")])
+    reply = orchestrator.invoke([HumanMessage("Hello there")])
 
     # Assert
     assert (reply.text, reply.tool_calls) == (CHAT_ANSWER, [])
@@ -67,13 +67,13 @@ def test_the_supervisor_fake_answers_small_talk_itself() -> None:
 
 @pytest.mark.anyio
 async def test_a_streamed_routing_call_keeps_its_tool_call() -> None:
-    """Under `stream_mode="messages"` LangChain streams the supervisor's
+    """Under `stream_mode="messages"` LangChain streams the orchestrator's
     `ainvoke`; a fake that streamed only text would lose the call, and every
     research turn would fail as an empty chat answer."""
     # Arrange
-    supervisor = FakeChatModel().bind_tools(ALL_TOOLS)
+    orchestrator = FakeChatModel().bind_tools(ALL_TOOLS)
     chunks = [
-        chunk async for chunk in supervisor.astream([HumanMessage(RESEARCH_QUERY)])
+        chunk async for chunk in orchestrator.astream([HumanMessage(RESEARCH_QUERY)])
     ]
 
     # Act
@@ -268,7 +268,7 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
     async def gated(
         model: FakeChatModel, messages: list[BaseMessage], *args: Any, **kwargs: Any
     ) -> AsyncIterator[ChatGenerationChunk]:
-        """Hold the supervisor's final answer between its two chunks."""
+        """Hold the orchestrator's final answer between its two chunks."""
         if (
             "web_researcher" not in model.tool_names
             or model._reply(messages).tool_calls

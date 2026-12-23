@@ -1,13 +1,13 @@
 # GeopoliticAI
 
-This application is one supervisor agent with three tools. The supervisor picks them, writes every
+This application is one orchestrator agent with three tools. The orchestrator picks them, writes every
 final answer, and streams it:
 
 ```text
-START -> supervisor -> END                              (small talk, or reworking an answer)
-supervisor -> web_researcher -> supervisor              (reads pages from one source list)
-supervisor -> expert | deep_forecaster -> supervisor    (writes from the pages that were read)
-supervisor -> END
+START -> orchestrator -> END                               (small talk, or reworking an answer)
+orchestrator -> web_researcher -> orchestrator             (reads pages from one source list)
+orchestrator -> expert | deep_forecaster -> orchestrator   (writes from the pages that were read)
+orchestrator -> END
 ```
 
 `web_researcher` (`src/agents/web_researcher/`) is a `create_agent` with `search` and `read` tools
@@ -29,7 +29,7 @@ charges only when it reuses stored pages. Search, page reading, and model failur
 client as error frames; there is no degraded answer.
 
 In Phoenix, each model call has a span with its prompt, reply, and token counts, including cached
-and written cache tokens. Custom spans (`supervisor`, `supervisor_tool`, `web_research`,
+and written cache tokens. Custom spans (`orchestrator`, `orchestrator_tool`, `web_research`,
 `write_expert_answer`, and the forecaster's) record the decisions code makes.
 
 Shared retrieval and LLM boundaries are in `src/services/web_search.py`,

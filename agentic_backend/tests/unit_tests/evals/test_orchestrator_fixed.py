@@ -32,11 +32,11 @@ async def route(monkeypatch: pytest.MonkeyPatch, replies: list[Any]) -> Any:
 
 
 @pytest.mark.anyio
-async def test_an_expert_turn_reports_both_questions_the_supervisor_wrote(
+async def test_an_expert_turn_reports_both_questions_the_orchestrator_wrote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The judges grade the standalone rewrite and the English search question
-    separately, and the supervisor writes each into a different call."""
+    separately, and the orchestrator writes each into a different call."""
     # Arrange
     replies = [
         research_news("Who objected to the 5% target?"),

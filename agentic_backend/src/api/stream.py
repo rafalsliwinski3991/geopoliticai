@@ -54,10 +54,10 @@ MAX_QUERY_LENGTH = 2_000
 # ANSWER_PROGRESS fires when the first character is about to reach the
 # browser. Every *node*-scoped label now lives with its node, in that agent's
 # `consts/progress.py`, and arrives here as a forwarded custom event.
-THINKING_PROGRESS = ProgressFrame(node="supervisor", label="Thinking...")
+THINKING_PROGRESS = ProgressFrame(node="orchestrator", label="Thinking...")
 ANSWER_PROGRESS = ProgressFrame(node="answer", label="Writing the answer...")
 
-# The supervisor writes every answer, in the `model` node of its agent. The
+# The orchestrator writes every answer, in the `model` node of its agent. The
 # specialists' own models are tagged `TAG_NOSTREAM` and run below the root.
 ANSWER_NODES = frozenset({"model"})
 
@@ -106,7 +106,7 @@ async def _astream_answer(
     * `custom` carries progress. **The namespace filter must NOT be applied
       here**: an event emitted inside a subgraph arrives under the child's
       namespace.
-    * `messages` carries the supervisor's text, from the root only.
+    * `messages` carries the orchestrator's text, from the root only.
 
     The `custom` branch must be dispatched **before** the `messages` unpacking
     below: a custom event is a frame model or a dict that `NODE_EVENT` accepts,
@@ -170,7 +170,7 @@ async def run_pipeline_stream_endpoint(
     # No checkpoint read happens here: see `_turn_input`.
     pool: AsyncConnectionPool[AsyncConnection[DictRow]] = request.app.state.pool
     graph = request.app.state.graph
-    # No pre-routing quota check here: before the supervisor runs, the endpoint
+    # No pre-routing quota check here: before the orchestrator runs, the endpoint
     # cannot tell a chargeable research turn from a free chat turn, and a door
     # check that guesses would 429 turns that cost nothing.
     # `charge`, called by a tool before it spends anything, is the sole

@@ -98,7 +98,7 @@ def test_an_unknown_node_event_is_refused() -> None:
     [
         pytest.param(
             stream.THINKING_PROGRESS,
-            'data: {"type": "progress", "node": "supervisor", '
+            'data: {"type": "progress", "node": "orchestrator", '
             '"label": "Thinking..."}\n\n',
             id="api thinking",
         ),

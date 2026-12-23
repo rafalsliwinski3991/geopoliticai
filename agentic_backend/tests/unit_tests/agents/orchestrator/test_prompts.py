@@ -3,7 +3,7 @@
 import pytest
 
 from agents.orchestrator.prompts import (
-    SUPERVISOR_SYSTEM_PROMPT,
+    ORCHESTRATOR_SYSTEM_PROMPT,
 )
 
 
@@ -11,9 +11,9 @@ from agents.orchestrator.prompts import (
     "tool_name",
     ["web_researcher", "expert", "deep_forecaster"],
 )
-def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
+def test_orchestrator_prompt_names_each_specialist_tool(tool_name: str) -> None:
     # Arrange
-    prompt = SUPERVISOR_SYSTEM_PROMPT
+    prompt = ORCHESTRATOR_SYSTEM_PROMPT
 
     # Act
     named = tool_name in prompt
@@ -53,9 +53,9 @@ def test_supervisor_prompt_names_each_specialist_tool(tool_name: str) -> None:
         '"the full picture"',
     ],
 )
-def test_supervisor_prompt_keeps_its_rules(rule: str) -> None:
+def test_orchestrator_prompt_keeps_its_rules(rule: str) -> None:
     # Arrange
-    prompt = SUPERVISOR_SYSTEM_PROMPT
+    prompt = ORCHESTRATOR_SYSTEM_PROMPT
 
     # Act
     kept = rule in prompt
@@ -64,10 +64,10 @@ def test_supervisor_prompt_keeps_its_rules(rule: str) -> None:
     assert kept is True
 
 
-def test_supervisor_prompt_routes_depth_requests_to_the_regular_expert() -> None:
+def test_orchestrator_prompt_routes_depth_requests_to_the_regular_expert() -> None:
     """Depth does not select a separate tool or make later turns sticky."""
     # Arrange
-    prompt = SUPERVISOR_SYSTEM_PROMPT
+    prompt = ORCHESTRATOR_SYSTEM_PROMPT
 
     # Act
     describes_expert = "For quick or in-depth research" in prompt

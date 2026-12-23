@@ -1,7 +1,7 @@
 """Stand-ins for every outside call a turn makes, with a configurable delay.
 
 Everything between the HTTP request and these seams is the production code:
-FastAPI, auth, the rate limit, `quota.charge_turn`, the supervisor, researcher
+FastAPI, auth, the rate limit, `quota.charge_turn`, the orchestrator, researcher
 and expert agents, LangGraph streaming and checkpointing, and the page reader's
 trafilatura extraction. Only these are replaced:
 
@@ -49,7 +49,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.constants import TAG_NOSTREAM
 
 from agents.orchestrator import build_graph
-from agents.orchestrator.turn import current_turn
+from agents.orchestrator.turn import get_current_turn
 from api import quota, rate_limit, routes, stream
 from api.app import app
 from db.web.sql import ThreadRow, quota_day
@@ -58,7 +58,7 @@ from models import Candidate, SourcePolicy
 from services import page_reader, web_search
 
 CHAT_ANSWER = "Hello! Ask me about any geopolitical question and I will research it."
-# The expert's answer and the supervisor's, which streams it one word per chunk.
+# The expert's answer and the orchestrator's, which streams it one word per chunk.
 ANSWER_TEXT = (
     "Load-test answer. The situation remains tense, with both sides signalling "
     "readiness to talk while reinforcing their positions, according to the "
@@ -114,7 +114,7 @@ def _call(name: str, **args: Any) -> AIMessage:
 class FakeChatModel(BaseChatModel):
     """A chat model that answers from a fixed script after the profile's delay.
 
-    Its bound tools say which agent it is. The supervisor researches and asks
+    Its bound tools say which agent it is. The orchestrator researches and asks
     the expert when the query holds `RESEARCH_KEYWORD`, and otherwise makes
     small talk; the researcher searches once and reads once; the expert has no
     tools and writes `ANSWER_TEXT`.
@@ -140,7 +140,7 @@ class FakeChatModel(BaseChatModel):
         )
         done = {
             m.name: m.text
-            for m in current_turn(messages)  # type: ignore[arg-type]
+            for m in get_current_turn(messages)  # type: ignore[arg-type]
             if isinstance(m, ToolMessage)
         }
         if "web_researcher" in self.tool_names:

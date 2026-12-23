@@ -13,7 +13,7 @@ ANSWERED = "specialist"
 NEEDS_RESEARCH = "needs_research"
 
 
-def current_turn(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
+def get_current_turn(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
     """Return the messages after the last question."""
     for index in range(len(messages) - 1, -1, -1):
         if isinstance(messages[index], HumanMessage):
@@ -25,7 +25,7 @@ def find_noted(messages: Sequence[AnyMessage], key: str) -> set[str]:
     """Return what this turn's tool results recorded under `key`."""
     return {
         message.artifact[key]
-        for message in current_turn(messages)
+        for message in get_current_turn(messages)
         if isinstance(message, ToolMessage)
         and isinstance(message.artifact, dict)
         and key in message.artifact

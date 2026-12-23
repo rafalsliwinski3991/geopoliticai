@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from shared.config import LLMSettings
 
-# The supervisor writes every final answer, a whole forecast included, so its
+# The orchestrator writes every final answer, a whole forecast included, so its
 # ceiling and timeout are those of a long answer.
-SUPERVISOR_LLM_SETTINGS: LLMSettings = LLMSettings(
+ORCHESTRATOR_LLM_SETTINGS: LLMSettings = LLMSettings(
     model="openai/gpt-6-luna",
     temperature=None,
     timeout_seconds=180.0,

@@ -1,4 +1,4 @@
-"""orchestrator_fixed eval: the supervisor routes and rewrites recorded conversations,
+"""orchestrator_fixed eval: the orchestrator routes and rewrites recorded conversations,
 then relays a recorded specialist answer."""
 
 from __future__ import annotations

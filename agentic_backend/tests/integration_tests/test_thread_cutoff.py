@@ -125,14 +125,14 @@ async def seed_history(user_id: int, thread_id: str) -> None:
 
 @pytest.fixture
 def chat_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    supervisor = import_module("agents.orchestrator.agent")
+    orchestrator = import_module("agents.orchestrator.agent")
 
     class ChatRouter(FakeListChatModel):
         def bind_tools(self, *args: object, **kwargs: object) -> "ChatRouter":
             return self
 
     monkeypatch.setattr(
-        supervisor, "build_model", lambda: ChatRouter(responses=[CHAT_ANSWER])
+        orchestrator, "build_model", lambda: ChatRouter(responses=[CHAT_ANSWER])
     )
 
 

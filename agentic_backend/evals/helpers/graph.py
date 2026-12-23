@@ -22,9 +22,9 @@ MESSAGE_TYPES: dict[str, type[HumanMessage] | type[AIMessage]] = {
     "user": HumanMessage,
     "assistant": AIMessage,
 }
-# What the stand-in specialists answer. The supervisor rewrites these, and the
+# What the stand-in specialists answer. The orchestrator rewrites these, and the
 # eval checks that their links and vote counts reach the final answer.
-# It names the question, or the supervisor rightly refuses to cite off-topic text.
+# It names the question, or the orchestrator rightly refuses to cite off-topic text.
 EXPERT_ANSWER = (
     "Two outlets address the question “{question}” and disagree. One reports that "
     "the matter is still open "
@@ -76,7 +76,7 @@ def load_messages(raw: Sequence[Mapping[str, str]]) -> list[AnyMessage]:
 
 @contextmanager
 def record_specialists(asked: dict[str, str]) -> Iterator[None]:
-    """Stand in for the supervisor's three tools' work and record their questions.
+    """Stand in for the orchestrator's three tools' work and record their questions.
 
     The orchestrator eval judges routing, so nothing is searched and no
     specialist model runs. `asked` gets the question each one was handed,

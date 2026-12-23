@@ -1,5 +1,5 @@
 {
- "description": "The supervisor's routing, on recorded conversations with the specialists' work stubbed: 'destination' is where the last turn must go (other, geopolitical, or forecast), and on research routes 'standalone_query' is the rewrite the expert or forecaster would receive. Judges: routing_correct on every case, query_matches_expected where a rewrite is expected. Polish and third-language cases check the language rules; on a Polish research route 'search_query' is the English query handed to the researcher (judge: search_query_matches_expected).",
+ "description": "The orchestrator's routing, on recorded conversations with the specialists' work stubbed: 'destination' is where the last turn must go (other, geopolitical, or forecast), and on research routes 'standalone_query' is the rewrite the expert or forecaster would receive. Judges: routing_correct on every case, query_matches_expected where a rewrite is expected. Polish and third-language cases check the language rules; on a Polish research route 'search_query' is the English query handed to the researcher (judge: search_query_matches_expected).",
  "cases": [
   {
    "name": "orchestrator-greeting",

@@ -90,7 +90,7 @@ def script(monkeypatch: pytest.MonkeyPatch, responses: list[Any]) -> ScriptedMod
 async def test_research_returns_the_pages_read_and_the_findings(
     monkeypatch: pytest.MonkeyPatch, web: FakeWeb
 ) -> None:
-    """The specialist reads the whole pages; the supervisor reads the short findings."""
+    """The specialist reads the whole pages; the orchestrator reads the short findings."""
     # Arrange
     script(
         monkeypatch,

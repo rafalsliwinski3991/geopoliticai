@@ -184,7 +184,7 @@ def test_the_openrouter_model_bounds_each_call_in_milliseconds(
 def test_the_openrouter_models_tokens_never_reach_the_answer_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An agent's own model is named `model`, like the supervisor's, so only the
+    """An agent's own model is named `model`, like the orchestrator's, so only the
     tag keeps its working text out of the chat."""
     # Arrange
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
@@ -199,7 +199,7 @@ def test_the_openrouter_models_tokens_never_reach_the_answer_stream(
 def test_a_user_facing_models_tokens_do_reach_the_answer_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The supervisor's answer is streamed to the browser as it is written."""
+    """The orchestrator's answer is streamed to the browser as it is written."""
     # Arrange
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
 

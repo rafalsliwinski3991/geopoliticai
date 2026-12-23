@@ -1,4 +1,4 @@
-"""orchestrator_fixed judges: where the supervisor sends a turn, its standalone rewrite,
+"""orchestrator_fixed judges: where the orchestrator sends a turn, its standalone rewrite,
 and whether the specialist's links and votes survive into the final answer."""
 
 from __future__ import annotations

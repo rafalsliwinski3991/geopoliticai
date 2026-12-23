@@ -140,7 +140,7 @@ def judge(name: str, destination: str, answer: str) -> bool | None:
 def test_an_answer_relayed_unchanged_keeps_its_links(
     destination: str, specialist_answer: str
 ) -> None:
-    """The supervisor rewrites the specialist's answer, so copying it must pass."""
+    """The orchestrator rewrites the specialist's answer, so copying it must pass."""
     # Act
     kept = judge("keeps_links", destination, specialist_answer)
 
@@ -189,7 +189,7 @@ def test_a_changed_or_summarised_vote_fails(answer: str) -> None:
 
 
 def test_an_introduction_above_the_copied_votes_passes() -> None:
-    """The supervisor may frame the answer as long as the votes are intact."""
+    """The orchestrator may frame the answer as long as the votes are intact."""
     # Act
     kept = judge(
         "keeps_vote_counts", "forecast", f"Here is the forecast.\n\n{FORECAST_ANSWER}"

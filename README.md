@@ -7,14 +7,14 @@ forecasters' own sites for forecasts.
 
 ## What it is
 
-The API runs one supervisor agent with three tools. The supervisor picks them, writes every final
+The API runs one orchestrator agent with three tools. The orchestrator picks them, writes every final
 answer, and streams it:
 
 ```text
-START -> supervisor -> END                              (small talk, or reworking an answer)
-supervisor -> web_researcher -> supervisor              (reads pages from one source list)
-supervisor -> expert | deep_forecaster -> supervisor    (writes from the pages that were read)
-supervisor -> END
+START -> orchestrator -> END                               (small talk, or reworking an answer)
+orchestrator -> web_researcher -> orchestrator             (reads pages from one source list)
+orchestrator -> expert | deep_forecaster -> orchestrator   (writes from the pages that were read)
+orchestrator -> END
 ```
 
 - `web_researcher` is an agent with `search` and `read` tools. A run on the news list makes at most
@@ -312,7 +312,7 @@ it reads `PHOENIX_COLLECTOR_ENDPOINT` (and `PHOENIX_CLIENT_HEADERS`, for the VPS
 ### Load tests
 
 `agentic_backend/loadtests/` load-tests the API over real HTTP with [Locust](https://locust.io), without
-spending anything: the FastAPI app, auth, the rate limit, the quota charge, the supervisor, research and
+spending anything: the FastAPI app, auth, the rate limit, the quota charge, the orchestrator, research and
 expert agents, LangGraph streaming and checkpointing, and trafilatura's page extraction all run as in
 production, while the models, Brave, the page fetches and the Django tables are faked in the
 server's process (`loadtests/fakes.py`), with an in-memory checkpointer. No key, database or Docker is
@@ -320,7 +320,7 @@ needed.
 
 Each Locust user (`loadtests/locustfile.py`) owns one thread and repeats a round of four requests: a
 chat turn, a research turn (the researcher searches and reads five pages, the expert writes from
-them, the supervisor streams the answer), the sidebar list, and the thread's history. A round starts at most every
+them, the orchestrator streams the answer), the sidebar list, and the thread's history. A round starts at most every
 10 s, which keeps a user under the per-user rate limit. A streamed turn counts as a success only when
 its stream ends in a `result` frame, and its time to the first answer token is a `TTFT` row of its own.
 
@@ -388,7 +388,7 @@ git fetch origin tag archive/pre-create-agent
 git checkout archive/pre-create-agent -- agentic_backend/src/agents/reporter   # for example
 ```
 
-Restored code needs rewiring to the supervisor's tools. Stored documents are not in the tag: they
+Restored code needs rewiring to the orchestrator's tools. Stored documents are not in the tag: they
 were in the table that Alembic `0006` drops.
 
 ## License

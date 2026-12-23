@@ -50,8 +50,8 @@ this file, so OpenCode, Copilot, and Antigravity read it too: name no tool or pa
   rs-harness, since the next install overwrites an edit made here.
 
 ```text
-orchestrator     create_agent, the supervisor: model <-> tools (web_researcher, expert,
-                      deep_forecaster) -> END; the supervisor writes every final answer
+orchestrator     create_agent: model <-> tools (web_researcher, expert, deep_forecaster) -> END;
+                      it writes every final answer
 web_researcher   create_agent with `search` and `read` over one source list
 expert           one model call, no tools, over stored news pages
 deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
@@ -117,15 +117,15 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
 - Tools live in `agents/orchestrator/tools/`. A tool's failure raises to the API's error frame;
   `create_agent` turns only a bad tool call into a message. Each tool charges the turn before it
   spends.
-- Code holds these rules (`tools/reply.py`, `orchestrator/agent.py`'s `SupervisorRules`):
+- Code holds these rules (`tools/reply.py`, `orchestrator/agent.py`'s `OrchestratorRules`):
   `web_researcher` runs once per source list per turn and each specialist once per turn; a
   specialist without pages of its own list returns an instruction to research first; a turn that
   then answers without that research is an error.
-- Routing lives in `SUPERVISOR_SYSTEM_PROMPT`: small talk and rework of an earlier answer take no
+- Routing lives in `ORCHESTRATOR_SYSTEM_PROMPT`: small talk and rework of an earlier answer take no
   tool; a geopolitical question is researched on `news` and written by the `expert`; the
   `deep_forecaster` runs only on an explicit forecast request, never sticky; any language other
   than English or Polish gets an English refusal and no tool.
-- The supervisor's final answer is the one the user reads, so it may alter a specialist's links or
+- The orchestrator's final answer is the one the user reads, so it may alter a specialist's links or
   vote counts; the evals check both (ADR 3).
 - `web_researcher`: `config.LIMITS` caps each list's searches, pages, model calls, and wall time.
   It stores whole pages and returns short findings. A model that stops with results and no page
@@ -134,7 +134,7 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
   `expert` answers in the user's language; research questions are English.
 - Deep forecaster: a fixed workflow with one backward edge, over the pages the caller passes in.
   The council, one paid model per vendor through OpenRouter, reads only the passages the drafter
-  points at and votes in two Delphi rounds; the supervisor names the answer's language (`en` or
+  points at and votes in two Delphi rounds; the orchestrator names the answer's language (`en` or
   `pl`) and code holds the drafter and the writer to it, since pages in another language pulled
   them over; in round 1 a member whose answer cannot be counted is
   asked once more with the problem named, and round 1 then needs `LIMITS.quorum` ballots (a
@@ -157,8 +157,8 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
   check with 401 and a foreign thread with 403.
 - Stream `custom` and `messages` with `subgraphs=True`. Agents emit `shared.frames.ProgressFrame`
   through a `StreamWriter`; read custom events from every namespace and messages from the root only.
-- The answer is the text of `api.stream.ANSWER_NODES` (`model`, the supervisor's model node). Every
-  other model is built with `TAG_NOSTREAM`. Text the supervisor writes before a tool call is taken
+- The answer is the text of `api.stream.ANSWER_NODES` (`model`, the orchestrator's model node). Every
+  other model is built with `TAG_NOSTREAM`. Text the orchestrator writes before a tool call is taken
   back with a `reset` frame.
 - The browser gives a turn `STREAM_TIMEOUT_MS` (`frontend/chat/src/lib/sse.ts`), which must stay
   above the research and forecast wall caps together.

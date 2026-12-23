@@ -6,7 +6,7 @@ from agents.expert.prompts import (
 
 
 def test_answer_prompt_excludes_next_steps_menu_and_rule_five() -> None:
-    """The supervisor orchestrator now owns follow-up menu routing.
+    """The orchestrator now owns follow-up menu routing.
 
     Expert answers must remain pure verified research without a hardcoded menu footer.
     """

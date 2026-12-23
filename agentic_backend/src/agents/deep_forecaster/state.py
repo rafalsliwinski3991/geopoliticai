@@ -62,7 +62,7 @@ class ForecastState(TypedDict):
     """One forecast's state. The first four keys are input; each step adds its own."""
 
     question: str
-    # The language of the user's message, which the supervisor names.
+    # The language of the user's message, which the orchestrator names.
     language: Language
     sources: list[Source]
     research: ResearchOutcome

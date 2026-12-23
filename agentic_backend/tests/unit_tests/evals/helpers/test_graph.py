@@ -32,7 +32,7 @@ def test_load_sources_builds_source_objects() -> None:
 
 @pytest.mark.anyio
 async def test_recorded_specialists_keep_each_question_and_do_no_work() -> None:
-    """The routing eval must judge the supervisor without searching, and needs
+    """The routing eval must judge the orchestrator without searching, and needs
     the question each specialist was handed."""
     # Arrange
     asked: dict[str, str] = {}
@@ -48,7 +48,7 @@ async def test_recorded_specialists_keep_each_question_and_do_no_work() -> None:
 
 @pytest.mark.anyio
 async def test_the_recorded_expert_answers_the_question_it_was_given() -> None:
-    """Off-topic material made the supervisor refuse to cite it, which the link
+    """Off-topic material made the orchestrator refuse to cite it, which the link
     check then read as lost links."""
     # Arrange
     question = "What sanctions has the EU imposed on Iran?"

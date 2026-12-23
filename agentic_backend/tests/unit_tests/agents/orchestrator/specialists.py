@@ -1,4 +1,4 @@
-"""Fakes for the three things the supervisor's tools call."""
+"""Fakes for the three things the orchestrator's tools call."""
 
 from __future__ import annotations
 
@@ -33,12 +33,12 @@ _call_ids = itertools.count()
 
 
 def call(name: str, **args: Any) -> AIMessage:
-    """Return a supervisor reply that calls one tool."""
+    """Return an orchestrator reply that calls one tool."""
     return calls((name, args))
 
 
 def calls(*requested: tuple[str, dict[str, Any]], text: str = "") -> AIMessage:
-    """Return a supervisor reply with `text` and these tool calls."""
+    """Return an orchestrator reply with `text` and these tool calls."""
     return AIMessage(
         content=text,
         tool_calls=[

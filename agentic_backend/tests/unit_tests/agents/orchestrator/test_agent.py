@@ -1,4 +1,4 @@
-"""Unit tests for `agents.orchestrator.agent`: the supervisor and its three tools."""
+"""Unit tests for `agents.orchestrator.agent`: the orchestrator and its three tools."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agents.deep_forecaster.state import ResearchOutcome
 from agents.orchestrator.agent import build_graph, window_history
 from agents.orchestrator.config import HISTORY_WINDOW_MESSAGES, MAX_MODEL_CALLS
-from agents.orchestrator.prompts import SUPERVISOR_SYSTEM_PROMPT
+from agents.orchestrator.prompts import ORCHESTRATOR_SYSTEM_PROMPT
 from agents.orchestrator.state import (
     OrchestratorContext,
     build_initial_orchestrator_state,
@@ -47,7 +47,7 @@ def specialists(monkeypatch: pytest.MonkeyPatch) -> FakeSpecialists:
 
 
 class Conversation:
-    """One thread of the real graph, with a scripted supervisor model."""
+    """One thread of the real graph, with a scripted orchestrator model."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, replies: list[Any]) -> None:
         self.model = ScriptedModel(responses=replies)
@@ -86,7 +86,7 @@ async def test_a_greeting_is_answered_without_a_tool_or_a_charge(
     assert state["messages"][-1].text == "Hello!"
     assert specialists.researched == []
     assert chat.charges == []
-    assert chat.model.prompts[0][0].text == SUPERVISOR_SYSTEM_PROMPT
+    assert chat.model.prompts[0][0].text == ORCHESTRATOR_SYSTEM_PROMPT
 
 
 @pytest.mark.anyio
@@ -94,7 +94,7 @@ async def test_a_question_is_researched_written_by_the_expert_then_answered(
     monkeypatch: pytest.MonkeyPatch, specialists: FakeSpecialists
 ) -> None:
     """The expert writes from the pages the researcher stored, and the
-    supervisor writes the answer the user reads."""
+    orchestrator writes the answer the user reads."""
     # Arrange
     chat = Conversation(
         monkeypatch,
@@ -268,7 +268,7 @@ async def test_a_specialist_without_its_pages_asks_for_research_first(
 async def test_an_answer_that_skips_the_research_it_was_told_to_do_fails(
     monkeypatch: pytest.MonkeyPatch, specialists: FakeSpecialists
 ) -> None:
-    """A supervisor that ignores the instruction would answer with no source."""
+    """An orchestrator that ignores the instruction would answer with no source."""
     # Arrange
     chat = Conversation(monkeypatch, [ask_expert(), AIMessage("From memory.")])
 
@@ -348,10 +348,10 @@ async def test_only_the_first_of_two_tool_calls_in_one_reply_runs(
 
 
 @pytest.mark.anyio
-async def test_the_forecast_is_written_in_the_language_the_supervisor_names(
+async def test_the_forecast_is_written_in_the_language_the_orchestrator_names(
     monkeypatch: pytest.MonkeyPatch, specialists: FakeSpecialists
 ) -> None:
-    """Only the supervisor sees the user's message without pages in another
+    """Only the orchestrator sees the user's message without pages in another
     language beside it, so its choice reaches the forecaster."""
     # Arrange
     chat = Conversation(
@@ -385,7 +385,7 @@ async def test_a_forecast_needs_the_word_the_user_asked_with(
 
 
 @pytest.mark.anyio
-async def test_a_supervisor_that_never_stops_calling_tools_fails(
+async def test_an_orchestrator_that_never_stops_calling_tools_fails(
     monkeypatch: pytest.MonkeyPatch, specialists: FakeSpecialists
 ) -> None:
     """A model stuck in a loop must end the turn, not spend until the timeout."""

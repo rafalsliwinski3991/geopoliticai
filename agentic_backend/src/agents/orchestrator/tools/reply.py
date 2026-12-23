@@ -1,4 +1,4 @@
-"""What every tool does: answer the supervisor, charge, and record why."""
+"""What every tool does: answer the orchestrator, charge, and record why."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ async def charge(runtime: Runtime, destination: str) -> None:
 
 def record_call(name: str, outcome: str, **attributes: Any) -> None:
     """Record what a tool decided on its own span."""
-    with start_span("supervisor_tool") as span:
+    with start_span("orchestrator_tool") as span:
         span.set_attributes(
             {"tool.name": name, "tool.outcome": outcome}
             | {f"tool.{key}": value for key, value in attributes.items()}

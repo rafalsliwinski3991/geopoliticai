@@ -1,4 +1,4 @@
-"""The supervisor's tools."""
+"""The orchestrator's tools."""
 
 from agents.orchestrator.tools.deep_forecaster import deep_forecaster
 from agents.orchestrator.tools.expert import expert

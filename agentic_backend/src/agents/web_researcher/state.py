@@ -17,7 +17,7 @@ from shared.frames import ProgressFrame
 
 @dataclass(frozen=True)
 class Research:
-    """One run's result: the whole pages for a specialist, short findings for the supervisor.
+    """One run's result: the whole pages for a specialist, short findings for the orchestrator.
 
     A failed search and a time limit are not errors: the answer is written from
     what was read.
