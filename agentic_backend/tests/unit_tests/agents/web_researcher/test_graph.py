@@ -298,6 +298,20 @@ async def test_a_model_failure_is_an_llm_error(
 
 
 @pytest.mark.anyio
+async def test_findings_the_provider_cut_off_are_an_llm_error(
+    monkeypatch: pytest.MonkeyPatch, web: FakeWeb
+) -> None:
+    """Half the findings would send the orchestrator on with half the picture."""
+    # Arrange
+    cut = AIMessage("Talks st", response_metadata={"finish_reason": "length"})
+    script(monkeypatch, [search(["Sudan talks"]), read([PAGE], 1), cut])
+
+    # Act + Assert
+    with pytest.raises(LLMInvocationError):
+        await research_web(QUESTION, "news", lambda _: None)
+
+
+@pytest.mark.anyio
 async def test_the_research_span_records_what_the_run_spent(
     monkeypatch: pytest.MonkeyPatch,
     web: FakeWeb,

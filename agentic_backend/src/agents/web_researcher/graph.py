@@ -23,7 +23,7 @@ from agents.web_researcher.config import RESEARCH_LLM_SETTINGS
 from agents.web_researcher.prompts import SYSTEM_PROMPTS
 from agents.web_researcher.state import Research, ResearchRun
 from agents.web_researcher.tools import build_tools
-from services.llm import build_openrouter_model
+from services.llm import build_openrouter_model, require_finished
 from shared.errors import LLMInvocationError, NoSourcesError, SearchUnavailableError
 from shared.tracing import start_span
 
@@ -103,7 +103,9 @@ async def _run_agent(run: ResearchRun, question: str) -> tuple[str, str]:
         return "", CALL_LIMIT
     if timed_out:
         return "", TIME_LIMIT
-    return str(result["messages"][-1].text), ""
+    reply = result["messages"][-1]
+    require_finished(reply)
+    return str(reply.text), ""
 
 
 async def research_web(

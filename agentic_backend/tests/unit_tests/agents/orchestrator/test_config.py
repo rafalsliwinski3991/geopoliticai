@@ -17,9 +17,10 @@ def test_the_orchestrator_writes_with_the_openrouter_luna_slug() -> None:
 
 
 def test_the_orchestrator_has_room_to_write_out_a_whole_forecast() -> None:
-    """It copies the forecast's claims and votes into its own answer."""
+    """It copies the forecast out, and `verify` allows one of 50,000 characters:
+    about 18,000 tokens in Polish."""
     # Arrange
-    minimum = 16_000
+    minimum = 18_000
 
     # Act
     ceiling = ORCHESTRATOR_LLM_SETTINGS.max_output_tokens

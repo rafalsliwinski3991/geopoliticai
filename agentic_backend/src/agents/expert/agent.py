@@ -15,7 +15,7 @@ from langchain_core.messages import HumanMessage
 from agents.expert.config import EXPERT_LLM_SETTINGS
 from agents.expert.prompts import ANSWER_SYSTEM_PROMPT
 from models import Source
-from services.llm import build_openrouter_model
+from services.llm import build_openrouter_model, require_finished
 from shared.errors import LLMInvocationError, NoSourcesError
 from shared.tracing import start_span
 
@@ -68,7 +68,9 @@ async def write_expert_answer(question: str, pages: list[Source]) -> str:
             result = await agent.ainvoke({"messages": [HumanMessage(prompt)]})
         except Exception as exc:  # noqa: BLE001 - single provider boundary
             raise LLMInvocationError(EXPERT_FAILED_MESSAGE) from exc
-        answer = str(result["messages"][-1].text).strip()
+        reply = result["messages"][-1]
+        require_finished(reply)
+        answer = str(reply.text).strip()
         span.set_attribute("expert.answer_chars", len(answer))
     if not answer:
         raise LLMInvocationError(EXPERT_FAILED_MESSAGE)

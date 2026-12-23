@@ -3,16 +3,18 @@ from typing import Any, cast
 
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
-from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.constants import END, START, TAG_NOSTREAM
 from langgraph.graph import StateGraph
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import BaseModel
 from typing_extensions import TypedDict
 
 from services import llm
 from shared.config import LLMSettings
 from shared.errors import LLMInvocationError
+from shared.tracing import start_span
 
 
 class _Result(BaseModel):
@@ -32,6 +34,33 @@ class _State(TypedDict):
     value: str
 
 
+def script_provider(
+    monkeypatch: pytest.MonkeyPatch, content: str, finish_reason: str
+) -> list[dict[str, Any]]:
+    """Answer every OpenRouter request with one reply; return the requests sent."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    model = llm.build_openrouter_model(LLMSettings(model="openai/gpt-5.4-mini"))
+    requests: list[dict[str, Any]] = []
+
+    async def reply(**kwargs: Any) -> dict[str, Any]:
+        requests.append(kwargs)
+        return {
+            "id": "gen-1",
+            "model": "openai/gpt-5.4-mini",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": content},
+                    "finish_reason": finish_reason,
+                }
+            ],
+        }
+
+    monkeypatch.setattr(model.client.chat, "send_async", reply)
+    monkeypatch.setattr(llm, "build_openrouter_model", lambda settings: model)
+    return requests
+
+
 @pytest.mark.anyio
 async def test_ainvoke_structured_wraps_provider_failure(
     monkeypatch: pytest.MonkeyPatch,
@@ -39,7 +68,12 @@ async def test_ainvoke_structured_wraps_provider_failure(
     # Arrange
     class FailingFake:
         def with_structured_output(
-            self, schema: type[_Result], *, method: str, strict: bool
+            self,
+            schema: type[_Result],
+            *,
+            method: str,
+            strict: bool,
+            include_raw: bool,
         ) -> RunnableLambda[Any, Any]:
             return RunnableLambda(
                 lambda _messages: (_ for _ in ()).throw(RuntimeError())
@@ -66,12 +100,17 @@ async def test_ainvoke_structured_is_tagged_nostream(
 
         async def ainvoke(
             self, _messages: Sequence[BaseMessage], config: Any = None
-        ) -> _Result:
-            return _Result(value="classified")
+        ) -> dict[str, Any]:
+            return {"raw": AIMessage(""), "parsed": {"value": "classified"}}
 
     class FakeClient:
         def with_structured_output(
-            self, schema: type[_Result], *, method: str, strict: bool
+            self,
+            schema: type[_Result],
+            *,
+            method: str,
+            strict: bool,
+            include_raw: bool,
         ) -> FakeStructuredChain:
             return FakeStructuredChain()
 
@@ -127,29 +166,9 @@ async def test_a_structured_request_closes_every_object_in_its_schema(
     """OpenAI's strict mode refuses a schema with one open nested object, which
     failed every forecast while the flat test schemas passed."""
     # Arrange
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    model = llm.build_openrouter_model(LLMSettings(model="openai/gpt-5.4-mini"))
-    requests: list[dict[str, Any]] = []
-
-    async def reply(**kwargs: Any) -> dict[str, Any]:
-        requests.append(kwargs)
-        return {
-            "id": "gen-1",
-            "model": "openai/gpt-5.4-mini",
-            "choices": [
-                {
-                    "index": 0,
-                    "message": {
-                        "role": "assistant",
-                        "content": '{"items": [{"value": "a", "note": null}]}',
-                    },
-                    "finish_reason": "stop",
-                }
-            ],
-        }
-
-    monkeypatch.setattr(model.client.chat, "send_async", reply)
-    monkeypatch.setattr(llm, "build_openrouter_model", lambda settings: model)
+    requests = script_provider(
+        monkeypatch, '{"items": [{"value": "a", "note": null}]}', "stop"
+    )
 
     # Act
     result = await llm.ainvoke_structured("system", [], _Nested)
@@ -163,6 +182,63 @@ async def test_a_structured_request_closes_every_object_in_its_schema(
     assert item["additionalProperties"] is False
     assert item["required"] == ["value", "note"]
     assert result == _Nested(items=[_Item(value="a")])
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("finish_reason", ["length", "error", "content_filter"])
+async def test_a_cut_off_structured_reply_is_an_error_even_when_it_parses(
+    monkeypatch: pytest.MonkeyPatch, finish_reason: str
+) -> None:
+    """LangChain closes truncated JSON, so a forecast would silently lose its
+    last claims or end mid-sentence."""
+    # Arrange
+    truncated = (
+        '{"items": [{"value": "a", "note": null}, {"value": "b", "note": "cut he'
+    )
+    script_provider(monkeypatch, truncated, finish_reason)
+
+    # Act + Assert
+    with pytest.raises(LLMInvocationError, match=finish_reason):
+        await llm.ainvoke_structured("system", [], _Nested)
+
+
+@pytest.mark.anyio
+async def test_a_structured_reply_that_does_not_fit_its_schema_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A finished reply can still be unusable, and no caller checks it again."""
+    # Arrange
+    script_provider(monkeypatch, '{"unexpected": 1}', "stop")
+
+    # Act + Assert
+    with pytest.raises(LLMInvocationError, match="no usable object"):
+        await llm.ainvoke_structured("system", [], _Nested)
+
+
+@pytest.mark.parametrize("finish_reason", ["stop", "tool_calls", None])
+def test_a_finished_reply_passes(finish_reason: str | None) -> None:
+    """Fakes and some providers send no reason, which is no sign of a cut."""
+    # Arrange
+    reply = AIMessage("Done.", response_metadata={"finish_reason": finish_reason})
+
+    # Act + Assert (a refusal would raise)
+    llm.require_finished(reply)
+
+
+def test_a_cut_off_reply_is_recorded_on_the_callers_span(
+    phoenix_spans: InMemorySpanExporter,
+) -> None:
+    """The trace must say why the turn failed, whichever agent was writing."""
+    # Arrange
+    reply = AIMessage("Half an", response_metadata={"finish_reason": "length"})
+
+    # Act
+    with pytest.raises(LLMInvocationError), start_span("write_expert_answer"):
+        llm.require_finished(reply)
+
+    # Assert
+    (span,) = phoenix_spans.get_finished_spans()
+    assert dict(span.attributes or {})["model.cut_off"] == "length"
 
 
 def test_the_openrouter_model_bounds_each_call_in_milliseconds(

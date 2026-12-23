@@ -9,12 +9,13 @@ from __future__ import annotations
 from shared.config import LLMSettings
 
 # The orchestrator writes every final answer, a whole forecast included, so its
-# ceiling and timeout are those of a long answer.
+# ceiling and timeout are those of a long answer. `verify` allows a forecast of
+# 50,000 characters, about 18,000 tokens in Polish.
 ORCHESTRATOR_LLM_SETTINGS: LLMSettings = LLMSettings(
     model="openai/gpt-6-luna",
     temperature=None,
     timeout_seconds=180.0,
-    max_output_tokens=16_384,
+    max_output_tokens=32_768,
     reasoning_effort="low",
 )
 

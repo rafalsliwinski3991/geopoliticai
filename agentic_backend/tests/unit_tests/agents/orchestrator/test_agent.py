@@ -407,6 +407,7 @@ async def test_an_orchestrator_that_never_stops_calling_tools_fails(
     [
         RuntimeError("provider down"),
         AIMessage("  "),
+        AIMessage("The ceasefire will ", response_metadata={"finish_reason": "error"}),
         AIMessage(
             "",
             invalid_tool_calls=[
@@ -415,7 +416,13 @@ async def test_an_orchestrator_that_never_stops_calling_tools_fails(
         ),
         call("web_researcher", question="  ", sources="news"),
     ],
-    ids=["provider failure", "empty answer", "unparseable call", "blank question"],
+    ids=[
+        "provider failure",
+        "empty answer",
+        "answer cut off",
+        "unparseable call",
+        "blank question",
+    ],
 )
 async def test_an_unusable_reply_is_an_llm_error(
     monkeypatch: pytest.MonkeyPatch, specialists: FakeSpecialists, reply: Any

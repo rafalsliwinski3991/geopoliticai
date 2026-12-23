@@ -25,7 +25,7 @@ from agents.orchestrator.turn import (
     find_noted,
     get_current_turn,
 )
-from services.llm import build_openrouter_model
+from services.llm import build_openrouter_model, require_finished
 from shared.errors import LLMInvocationError
 from shared.tracing import init_tracing, start_span
 
@@ -132,6 +132,7 @@ class OrchestratorRules(AgentMiddleware[OrchestratorState, OrchestratorContext])
                 raise LLMInvocationError("Model call failed.") from exc
             reply = response.result[0]
             assert isinstance(reply, AIMessage)
+            require_finished(reply)
             if reply.invalid_tool_calls:
                 span.set_attribute("orchestrator.refused", "unparseable_tool_call")
                 raise LLMInvocationError(

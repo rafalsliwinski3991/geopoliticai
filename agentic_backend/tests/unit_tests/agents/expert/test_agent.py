@@ -104,8 +104,12 @@ async def test_the_expert_refuses_to_write_with_no_page(
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     "reply",
-    [AIMessage("  "), RuntimeError("provider down")],
-    ids=["blank answer", "provider failure"],
+    [
+        AIMessage("  "),
+        AIMessage("Talks st", response_metadata={"finish_reason": "length"}),
+        RuntimeError("provider down"),
+    ],
+    ids=["blank answer", "answer cut off", "provider failure"],
 )
 async def test_a_failed_answer_is_an_llm_error(
     monkeypatch: pytest.MonkeyPatch, reply: Any

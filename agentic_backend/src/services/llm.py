@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from langchain_core.messages import BaseMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.utils.function_calling import convert_to_json_schema
 from langchain_openrouter import ChatOpenRouter
 from langgraph.constants import TAG_NOSTREAM
+from opentelemetry import trace
 from pydantic import BaseModel, ValidationError
 
 from shared.config import DEFAULT_LLM_SETTINGS, LOG_THREAD_ID, LLMSettings
 from shared.errors import LLMInvocationError
 
 DEFAULT_MAX_RETRIES = 2
+# The `finish_reason`s OpenRouter gives a reply the model did not finish.
+CUT_OFF_REASONS = frozenset({"length", "error", "content_filter"})
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
@@ -46,6 +49,18 @@ def build_openrouter_model(
     )
 
 
+def require_finished(reply: BaseMessage) -> None:
+    """Raise when the provider cut `reply` off, and record why on the caller's span.
+
+    A cut-off reply arrives as a normal one, even when the provider failed
+    halfway through the stream; only its `finish_reason` tells.
+    """
+    reason = reply.response_metadata.get("finish_reason")
+    if reason in CUT_OFF_REASONS:
+        trace.get_current_span().set_attribute("model.cut_off", reason)
+        raise LLMInvocationError(f"The model's reply was cut off ({reason}).")
+
+
 async def ainvoke_structured(
     system_prompt: str,
     messages: Sequence[BaseMessage],
@@ -64,11 +79,17 @@ async def ainvoke_structured(
             convert_to_json_schema(schema, strict=True),
             method="json_schema",
             strict=True,
+            include_raw=True,
         )
         .with_config(tags=[TAG_NOSTREAM])
     )
     try:
-        return schema.model_validate(await chain.ainvoke(payload, config=config))
+        reply: Any = await chain.ainvoke(payload, config=config)
+        # Before validating: LangChain's parser closes truncated JSON.
+        require_finished(reply["raw"])
+        return schema.model_validate(reply["parsed"])
+    except LLMInvocationError:
+        raise
     except ValidationError as exc:
         raise LLMInvocationError(
             "Structured model call returned no usable object."
