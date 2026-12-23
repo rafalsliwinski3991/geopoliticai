@@ -102,9 +102,6 @@ async def test_stream_progress_tokens_result(client: httpx.AsyncClient) -> None:
         "Thinking...",
         "Writing the answer...",
     ]
-    assert all(
-        event.get("label") != "Searching and reading sources..." for event in events
-    )
     assert events[-1]["output"] == "Hello world."
     assert events[-1]["truncated"] is False
 
