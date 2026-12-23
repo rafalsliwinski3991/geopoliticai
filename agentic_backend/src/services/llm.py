@@ -1,4 +1,4 @@
-"""OpenAI boundary: one streamed plain-text chain and one structured call."""
+"""Model boundary: the OpenAI chains and the OpenRouter chat model."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import TypeVar
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
+from langchain_openrouter import ChatOpenRouter
 from langgraph.constants import TAG_NOSTREAM
 from pydantic import BaseModel
 
@@ -59,8 +60,8 @@ def _build_structured_client(
 def build_chat_model(settings: LLMSettings) -> ChatOpenAI:
     """Return a non-streaming client for an agent that drives its own tool loop.
 
-    Public because `deepagents.create_deep_agent` takes the model object itself
-    rather than a call through this module. Non-streaming for the same reason
+    Public because the supervisor binds tools to the model object itself rather
+    than calling through this module. Non-streaming for the same reason
     as `_build_structured_client`: none of these calls is the user's answer.
     """
     # GPT-5.4 mini rejects tools with active reasoning on Chat Completions.
@@ -70,6 +71,27 @@ def build_chat_model(settings: LLMSettings) -> ChatOpenAI:
     ) and settings.reasoning_effort not in (None, "none")
     return _build_structured_client(
         settings, use_responses_api=True if needs_responses else None
+    )
+
+
+def build_openrouter_model(settings: LLMSettings) -> ChatOpenRouter:
+    """Return an OpenRouter chat model for an agent that drives its own tool loop.
+
+    `ChatOpenRouter` rather than `ChatOpenAI` with a base URL, which drops the
+    provider's cache-write count (probed 2026-12-23). Its timeout is in
+    milliseconds. Tagged `TAG_NOSTREAM`, so these tokens reach no
+    `stream_mode="messages"` consumer.
+    """
+    return ChatOpenRouter(
+        model=settings.model,
+        temperature=settings.temperature,
+        max_completion_tokens=settings.max_output_tokens,
+        timeout=int(settings.timeout_seconds * 1000),
+        max_retries=DEFAULT_MAX_RETRIES,
+        reasoning={"effort": settings.reasoning_effort}
+        if settings.reasoning_effort
+        else None,
+        tags=[TAG_NOSTREAM],
     )
 
 

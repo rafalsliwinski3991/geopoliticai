@@ -345,3 +345,34 @@ def test_build_chat_model_leaves_reasoning_effort_unset_by_default(
 
     # Assert
     assert client.reasoning_effort is None
+
+
+def test_the_openrouter_model_bounds_each_call_in_milliseconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`ChatOpenRouter` counts in milliseconds; seconds passed straight through
+    would end every call at once."""
+    # Arrange
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    settings = LLMSettings(model="openai/gpt-6-luna", timeout_seconds=60.0)
+
+    # Act
+    model = llm.build_openrouter_model(settings)
+
+    # Assert
+    assert model.request_timeout == 60_000
+
+
+def test_the_openrouter_models_tokens_never_reach_the_answer_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An agent's own model is named `model`, like the supervisor's, so only the
+    tag keeps its working text out of the chat."""
+    # Arrange
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    # Act
+    model = llm.build_openrouter_model(LLMSettings(model="openai/gpt-6-luna"))
+
+    # Assert
+    assert model.tags == [TAG_NOSTREAM]

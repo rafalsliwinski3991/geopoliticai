@@ -9,6 +9,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import NodeTimeoutError
 from langgraph.graph import END, START, StateGraph
@@ -24,7 +25,8 @@ from agents.deep_forecaster.models import (
     ClaimDiscussion,
     EvidenceRef,
 )
-from agents.deep_forecaster.state import ForecastRun, ResearchRun
+from agents.deep_forecaster.state import ForecastRun
+from agents.web_researcher.state import ResearchRun
 from models import Source
 from shared.errors import (
     LLMInvocationError,
@@ -48,6 +50,7 @@ from unit_tests.agents.deep_forecaster.conftest import (
     sources,
 )
 
+researcher_module: Any = importlib.import_module("agents.web_researcher.graph")
 graph_module: Any = importlib.import_module("agents.deep_forecaster.graph")
 research_node: Any = importlib.import_module("agents.deep_forecaster.nodes.research")
 draft_claims_node: Any = importlib.import_module(
@@ -288,10 +291,10 @@ async def test_a_forecast_runs_every_step_once_inside_a_checkpointed_parent(
     # The research step: a fake agent that records two sources on two hosts.
     def mutate(run: ResearchRun) -> None:
         run.searches = 2
-        run.sources["https://a.example/1"] = Source(
+        run.pages["https://a.example/1"] = Source(
             "A article", "https://a.example/1", "Alpha one.\nAlpha two.\nAlpha three."
         )
-        run.sources["https://b.example/2"] = Source(
+        run.pages["https://b.example/2"] = Source(
             "B article", "https://b.example/2", "Beta one.\nBeta two.\nBeta three."
         )
 
@@ -301,11 +304,9 @@ async def test_a_forecast_runs_every_step_once_inside_a_checkpointed_parent(
 
         async def ainvoke(self, agent_input: Any, *, config: Any = None) -> Any:
             mutate(self.run)
-            return {"messages": []}
+            return {"messages": [AIMessage("")]}
 
-    monkeypatch.setattr(
-        research_node, "build_research_agent", lambda run: FakeAgent(run)
-    )
+    monkeypatch.setattr(researcher_module, "build_agent", lambda run: FakeAgent(run))
 
     # The two structured calls: claims, then the analysis.
     async def fake_claims(
@@ -455,9 +456,7 @@ async def test_a_forecast_that_reads_no_source_fails_before_drafting(
         await rig.run()
     # Assert
     assert raised.value.status == 422
-    assert str(raised.value) == (
-        "The forecast found no readable writing by the forecasters on this question."
-    )
+    assert str(raised.value) == ("No readable page on this question was found.")
     assert rig.drafter_calls == 0
 
 
@@ -475,7 +474,7 @@ async def test_a_forecast_whose_every_search_failed_reports_an_outage(
         await rig.run()
     # Assert
     assert raised.value.status == 503
-    assert str(raised.value) == "Every search for this forecast failed."
+    assert str(raised.value) == "Every search for this research failed."
     assert rig.drafter_calls == 0
 
 
@@ -491,7 +490,7 @@ async def test_a_crashed_research_agent_fails_the_forecast(
         await rig.run()
     # Assert
     assert raised.value.status == 502
-    assert str(raised.value) == "The forecast's research failed."
+    assert str(raised.value) == "The research failed."
     assert rig.drafter_calls == 0
 
 

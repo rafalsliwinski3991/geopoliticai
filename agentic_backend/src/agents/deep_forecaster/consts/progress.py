@@ -7,8 +7,6 @@ a title, or a URL.
 
 PROGRESS_NODE = "deep_forecaster"
 RESEARCH_LABEL = "Planning the research..."
-SEARCH_PROGRESS_LABEL = "Searching the forecasters' sites ({used} of {cap})..."
-READ_PROGRESS_LABEL = "Reading sources ({count} so far)..."
 CLAIMS_LABEL = "Drafting the claims..."
 ROUND_LABEL = "Council voting, round {round} of 2..."
 WRITE_LABEL = "Writing the analysis..."

@@ -1,4 +1,4 @@
-"""Unit tests for `agents.deep_forecaster.tools`."""
+"""Unit tests for `agents.web_researcher.tools`."""
 
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
 
-import agents.deep_forecaster.tools as tools_module
-from agents.deep_forecaster.config import LIMITS
-from agents.deep_forecaster.state import ResearchRun
-from agents.deep_forecaster.tools import (
+import agents.web_researcher.tools as tools_module
+from agents.web_researcher.config import LIMITS, MAX_BATCH, MAX_SHOWN_CHARS
+from agents.web_researcher.consts.forecasters import FORECASTERS_BY_ID
+from agents.web_researcher.state import ResearchRun
+from agents.web_researcher.tools import (
     EMPTY_QUERY_MESSAGE,
     NO_RESULTS_MESSAGE,
     NO_SEARCHES_LEFT_MESSAGE,
@@ -26,7 +27,6 @@ from agents.deep_forecaster.tools import (
     UNREADABLE_MESSAGE,
     build_tools,
 )
-from agents.web_researcher.consts.forecasters import FORECASTERS_BY_ID
 from models import Candidate, Source
 from shared.errors import SearchUnavailableError
 from shared.frames import ProgressFrame
@@ -43,7 +43,7 @@ def _candidate(url: str, domain: str | None = None, title: str = "t") -> Candida
 
 
 def _run(events: list[object]) -> ResearchRun:
-    return ResearchRun(writer=events.append)
+    return ResearchRun("forecasters", events.append)
 
 
 def _tools(run: ResearchRun) -> dict[str, BaseTool]:
@@ -95,7 +95,6 @@ async def test_only_written_candidates_reach_the_scout(
     assert written in answer
     assert all(url not in answer for url in media)
     assert list(run.candidates) == [written]
-    assert run.found_by == {written: "Krzysztof Wojczal"}
 
 
 def test_scouts_are_offered_only_the_written_research_tools(run: ResearchRun) -> None:
@@ -105,7 +104,7 @@ def test_scouts_are_offered_only_the_written_research_tools(run: ResearchRun) ->
     tools = build_tools(run)
 
     # Assert
-    assert [tool.name for tool in tools] == ["search_forecaster", "read_sources"]
+    assert [tool.name for tool in tools] == ["search", "read"]
 
 
 @pytest.mark.anyio
@@ -214,10 +213,10 @@ async def test_the_search_cap_is_a_soft_stop(
         calls.append(query)
         return []
 
-    import agents.deep_forecaster.config as config
-
-    monkeypatch.setattr(
-        tools_module, "LIMITS", dataclasses.replace(config.LIMITS, max_searches=1)
+    monkeypatch.setitem(
+        LIMITS,
+        "forecasters",
+        dataclasses.replace(LIMITS["forecasters"], max_searches=1),
     )
     monkeypatch.setattr(tools_module, "search_allowlisted", fake)
     # Act
@@ -267,7 +266,7 @@ async def test_read_sources_shows_the_byline_and_the_asked_url(
     # Assert
     assert "Byline: Alexander Gabuev" in result
     assert asked in result
-    assert run.sources[asked].url == asked
+    assert run.pages[asked].url == asked
 
 
 @pytest.mark.anyio
@@ -276,12 +275,11 @@ async def test_the_source_cap_is_a_soft_stop(
 ) -> None:
     # Arrange
     tools = _tools(run)
-    import agents.deep_forecaster.config as config
-    from agents.deep_forecaster import state as state_module
-
-    small = dataclasses.replace(config.LIMITS, max_sources=0)
-    monkeypatch.setattr(tools_module, "LIMITS", small)
-    monkeypatch.setattr(state_module, "LIMITS", small)
+    monkeypatch.setitem(
+        LIMITS,
+        "forecasters",
+        dataclasses.replace(LIMITS["forecasters"], max_pages=0),
+    )
 
     async def fake(candidates: Any, policy: Any) -> list[Source]:
         raise AssertionError("No room: nothing must be fetched")
@@ -317,7 +315,7 @@ async def test_a_concurrent_read_fetches_once(
     # Assert
     assert len(calls) == 1
     assert all(result == results[0] for result in results)
-    assert len(run.sources) == 1
+    assert len(run.pages) == 1
 
 
 @pytest.mark.anyio
@@ -326,12 +324,11 @@ async def test_parallel_reads_never_overshoot_the_source_cap(
 ) -> None:
     # Arrange
     _, read = build_tools(run)
-    import agents.deep_forecaster.config as config
-    from agents.deep_forecaster import state as state_module
-
-    small = dataclasses.replace(config.LIMITS, max_sources=2)
-    monkeypatch.setattr(tools_module, "LIMITS", small)
-    monkeypatch.setattr(state_module, "LIMITS", small)
+    monkeypatch.setitem(
+        LIMITS,
+        "forecasters",
+        dataclasses.replace(LIMITS["forecasters"], max_pages=2),
+    )
     urls = [f"https://carnegieendowment.org/{n}" for n in range(5)]
     # Act
     for url in urls:
@@ -345,7 +342,7 @@ async def test_parallel_reads_never_overshoot_the_source_cap(
     monkeypatch.setattr(tools_module, "fetch_sources", fake)
     results = await asyncio.gather(*[read.ainvoke({"urls": [url]}) for url in urls])
     # Assert
-    assert len(run.sources) == 2
+    assert len(run.pages) == 2
     refusals = [result for result in results if NO_SOURCES_LEFT_MESSAGE in result]
     assert len(refusals) == 3
     assert run.reserved == 0
@@ -363,7 +360,7 @@ async def test_a_failed_search_is_a_message(
     # Act
     result = await tools["search"].ainvoke({"forecaster": "gabuev", "queries": ["q"]})
     # Assert
-    left = LIMITS.max_searches - 1
+    left = LIMITS["forecasters"].max_searches - 1
     assert result == f"Query: q\n{SEARCH_FAILED_MESSAGE}\n\nSearches left: {left}."
     assert run.searches == 1 and run.failed_searches == 1
 
@@ -390,11 +387,11 @@ async def test_searches_run_at_most_the_concurrency_cap_at_once(
     await asyncio.gather(
         *[
             search.ainvoke({"forecaster": "gabuev", "queries": [f"q{n}"]})
-            for n in range(2 * LIMITS.max_search_concurrency)
+            for n in range(2 * LIMITS["forecasters"].max_search_concurrency)
         ]
     )
     # Assert
-    assert peak == LIMITS.max_search_concurrency
+    assert peak == LIMITS["forecasters"].max_search_concurrency
 
 
 @pytest.mark.anyio
@@ -445,10 +442,10 @@ async def test_a_batch_stops_at_the_search_cap(
         calls.append(query)
         return []
 
-    import agents.deep_forecaster.config as config
-
-    monkeypatch.setattr(
-        tools_module, "LIMITS", dataclasses.replace(config.LIMITS, max_searches=2)
+    monkeypatch.setitem(
+        LIMITS,
+        "forecasters",
+        dataclasses.replace(LIMITS["forecasters"], max_searches=2),
     )
     monkeypatch.setattr(tools_module, "search_allowlisted", fake)
     # Act
@@ -518,10 +515,10 @@ async def test_parallel_batches_never_overshoot_the_search_cap(
         await asyncio.sleep(0.05)
         return []
 
-    import agents.deep_forecaster.config as config
-
-    monkeypatch.setattr(
-        tools_module, "LIMITS", dataclasses.replace(config.LIMITS, max_searches=3)
+    monkeypatch.setitem(
+        LIMITS,
+        "forecasters",
+        dataclasses.replace(LIMITS["forecasters"], max_searches=3),
     )
     monkeypatch.setattr(tools_module, "search_allowlisted", fake)
     # Act
@@ -570,7 +567,7 @@ async def test_read_sources_unreadable_page_says_so_without_spending(
     result = await tools["read"].ainvoke({"urls": [url]})
     # Assert
     assert result == f"URL: {url}\n{UNREADABLE_MESSAGE}"
-    assert run.sources == {}
+    assert run.pages == {}
     assert run.reserved == 0
     assert run.unreadable_pages == 1
 
@@ -604,7 +601,7 @@ async def test_several_pages_are_read_in_one_call(
     # Assert
     assert len(fetches) == 3
     assert peak == 3
-    assert len(run.sources) == 3
+    assert len(run.pages) == 3
     assert result.count("--- SOURCE ---") == 3
 
 
@@ -612,9 +609,9 @@ async def test_several_pages_are_read_in_one_call(
 async def test_a_full_batch_read_stays_under_the_eviction_threshold(
     tools: dict[str, BaseTool], run: ResearchRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """deepagents evicts a tool result past 80,000 characters, so a full
-    batch of five full pages must arrive cut — while every page stays whole
-    in `run.sources` for the drafter and the writer."""
+    """Every later model call resends a tool result, so a full batch of five
+    full pages must arrive cut, while every page stays whole in `run.pages`
+    for the specialist that writes from it."""
     # Arrange
     page = "w" * 20_000
     urls = [f"https://carnegieendowment.org/{n}" for n in range(5)]
@@ -635,7 +632,7 @@ async def test_a_full_batch_read_stays_under_the_eviction_threshold(
         )
         == 5
     )
-    assert all(len(source.text) == 20_000 for source in run.sources.values())
+    assert all(len(source.text) == 20_000 for source in run.pages.values())
 
 
 @pytest.mark.anyio
@@ -644,12 +641,11 @@ async def test_a_batch_read_stops_at_the_page_cap(
 ) -> None:
     # Arrange
     tools = _tools(run)
-    import agents.deep_forecaster.config as config
-    from agents.deep_forecaster import state as state_module
-
-    small = dataclasses.replace(config.LIMITS, max_sources=2)
-    monkeypatch.setattr(tools_module, "LIMITS", small)
-    monkeypatch.setattr(state_module, "LIMITS", small)
+    monkeypatch.setitem(
+        LIMITS,
+        "forecasters",
+        dataclasses.replace(LIMITS["forecasters"], max_pages=2),
+    )
     urls = [f"https://carnegieendowment.org/{n}" for n in range(3)]
     for url in urls:
         run.candidates[url] = _candidate(url)
@@ -662,7 +658,7 @@ async def test_a_batch_read_stops_at_the_page_cap(
     # Act
     result = await tools["read"].ainvoke({"urls": urls})
     # Assert
-    assert len(run.sources) == 2
+    assert len(run.pages) == 2
     assert result.endswith(f"URL: {urls[2]}\n{NO_SOURCES_LEFT_MESSAGE}")
 
 
@@ -684,8 +680,8 @@ async def test_one_bad_url_does_not_block_the_others(
     # Assert
     assert result.startswith(f"URL: {unknown}\n{UNKNOWN_URL_MESSAGE}")
     assert "--- SOURCE ---" in result
-    assert len(run.sources) == 1
-    assert run.sources[good].url == good
+    assert len(run.pages) == 1
+    assert run.pages[good].url == good
 
 
 @pytest.mark.anyio
@@ -707,7 +703,7 @@ async def test_a_url_repeated_in_a_batch_is_fetched_once(
     result = await tools["read"].ainvoke({"urls": [url, url]})
     # Assert
     assert fetches == [url]
-    assert len(run.sources) == 1
+    assert len(run.pages) == 1
     assert result.count("--- SOURCE ---") == 1
 
 
@@ -730,7 +726,7 @@ async def test_only_the_first_five_urls_are_read(
     result = await tools["read"].ainvoke({"urls": urls})
     # Assert
     assert len(fetches) == 5
-    assert len(run.sources) == 5
+    assert len(run.pages) == 5
     assert f"Not read (at most 5 URLs per call): {urls[5]}; {urls[6]}" in result
 
 
@@ -746,8 +742,8 @@ async def test_an_empty_url_list_reads_nothing(
     # Act
     result = await tools["read"].ainvoke({"urls": []})
     # Assert
-    assert result == "No URLs were given. Pass URLs `search_forecaster` returned."
-    assert run.sources == {}
+    assert result == "No URLs were given. Pass URLs `search` returned."
+    assert run.pages == {}
 
 
 @pytest.mark.anyio
@@ -773,17 +769,17 @@ async def test_every_progress_label_is_a_const(
     # Act
     await tools["search"].ainvoke({"forecaster": "gabuev", "queries": ["q"]})
     await tools["read"].ainvoke({"urls": [article]})
-    from agents.deep_forecaster.consts.progress import (
+    from agents.web_researcher.consts.progress import (
         READ_PROGRESS_LABEL,
-        SEARCH_PROGRESS_LABEL,
+        SEARCH_PROGRESS_LABELS,
     )
 
-    templates = (SEARCH_PROGRESS_LABEL, READ_PROGRESS_LABEL)
+    templates = (SEARCH_PROGRESS_LABELS["forecasters"], READ_PROGRESS_LABEL)
     # Assert
     assert events, "progress frames must have been emitted"
     for event in events:
         assert isinstance(event, ProgressFrame)
-        assert event.node == "deep_forecaster"
+        assert event.node == "web_researcher"
         match = re.fullmatch(
             "(?:"
             + "|".join(
@@ -844,7 +840,7 @@ async def test_a_search_batch_span_records_queries_results_and_budget(
     assert attributes["search.results"] == 2
     assert attributes["search.empty"] == 1
     assert attributes["search.failed"] == 1
-    assert attributes["search.budget_left"] == LIMITS.max_searches - 3
+    assert attributes["search.budget_left"] == LIMITS["forecasters"].max_searches - 3
 
 
 @pytest.mark.anyio
@@ -890,7 +886,7 @@ async def test_a_read_batch_span_records_each_outcome(
     assert attributes["read.already_read"] == 1
     assert attributes["read.unreadable"] == 1
     assert attributes["read.refused"] == 1
-    assert attributes["read.room_left"] == LIMITS.max_sources - 2
+    assert attributes["read.room_left"] == LIMITS["forecasters"].max_pages - 2
 
 
 @pytest.mark.anyio
@@ -925,7 +921,7 @@ async def test_a_mixed_batch_renders_each_querys_own_block(
         "Query: hit\nA title | https://carnegieendowment.org/a\n\n"
         f"Query: empty\n{NO_RESULTS_MESSAGE}\n\n"
         f"Query: down\n{SEARCH_FAILED_MESSAGE}\n\n"
-        f"Searches left: {LIMITS.max_searches - 3}."
+        f"Searches left: {LIMITS['forecasters'].max_searches - 3}."
     )
 
 
@@ -949,11 +945,7 @@ async def test_a_page_at_or_one_past_the_shown_limit(
     # Arrange
     url = "https://carnegieendowment.org/x"
     run.candidates[url] = _candidate(url)
-    length = (
-        LIMITS.max_shown_chars
-        if text_chars is None
-        else LIMITS.max_shown_chars + text_chars
-    )
+    length = MAX_SHOWN_CHARS if text_chars is None else MAX_SHOWN_CHARS + text_chars
 
     async def fake(candidates: Any, policy: Any) -> list[Source]:
         return [Source(title="t", url=candidates[0].url, text="a" * length)]
@@ -989,7 +981,7 @@ async def test_rereading_a_long_page_shows_it_cut_again(
     assert calls == 1
     assert first == second
     assert "characters shown" in second
-    assert len(run.sources[url].text) == 20_000
+    assert len(run.pages[url].text) == 20_000
 
 
 @pytest.mark.anyio
@@ -1007,10 +999,10 @@ async def test_the_batch_cap_and_the_budget_cap_cut_together(
         calls.append(query)
         return []
 
-    import agents.deep_forecaster.config as config
-
-    monkeypatch.setattr(
-        tools_module, "LIMITS", dataclasses.replace(config.LIMITS, max_searches=2)
+    monkeypatch.setitem(
+        LIMITS,
+        "forecasters",
+        dataclasses.replace(LIMITS["forecasters"], max_searches=2),
     )
     monkeypatch.setattr(tools_module, "search_allowlisted", fake)
     # Act
@@ -1061,17 +1053,16 @@ async def test_a_recorded_page_is_reread_when_the_source_cap_is_full(
     (review thread)."""
     # Arrange
     tools = _tools(run)
-    import agents.deep_forecaster.config as config
-    from agents.deep_forecaster import state as state_module
-
-    small = dataclasses.replace(config.LIMITS, max_sources=1)
-    monkeypatch.setattr(tools_module, "LIMITS", small)
-    monkeypatch.setattr(state_module, "LIMITS", small)
+    monkeypatch.setitem(
+        LIMITS,
+        "forecasters",
+        dataclasses.replace(LIMITS["forecasters"], max_pages=1),
+    )
     old = "https://carnegieendowment.org/old"
     new = "https://carnegieendowment.org/new"
     run.candidates[old] = _candidate(old)
     run.candidates[new] = _candidate(new)
-    run.sources[old] = Source(title="t", url=old, text="old page text")
+    run.pages[old] = Source(title="t", url=old, text="old page text")
 
     async def fake(candidates: Any, policy: Any) -> list[Source]:
         raise AssertionError("No room: nothing must be fetched")
@@ -1134,8 +1125,8 @@ async def test_parallel_batch_reads_run_at_most_the_fetch_gate_at_once(
     # fifteen distinct URLs in flight at once.
     await asyncio.gather(
         *[
-            read.ainvoke({"urls": urls[i : i + LIMITS.max_batch]})
-            for i in range(0, 15, LIMITS.max_batch)
+            read.ainvoke({"urls": urls[i : i + MAX_BATCH]})
+            for i in range(0, 15, MAX_BATCH)
         ]
     )
     # Assert: 15 parallel reads, each batch one URL at a time, under the gate.

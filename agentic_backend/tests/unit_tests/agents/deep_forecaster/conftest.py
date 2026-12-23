@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import openai
 import pytest
+from langchain_core.messages import AIMessage
 
 from agents.deep_forecaster.config import COUNCIL
 from agents.deep_forecaster.models import (
@@ -30,12 +31,12 @@ from agents.deep_forecaster.state import (
     ForecastRun,
     ForecastState,
     ResearchOutcome,
-    ResearchRun,
 )
+from agents.web_researcher.state import ResearchRun
 from models import Source
 
 graph_module: Any = importlib.import_module("agents.deep_forecaster.graph")
-research_module: Any = importlib.import_module("agents.deep_forecaster.nodes.research")
+researcher_module: Any = importlib.import_module("agents.web_researcher.graph")
 draft_claims_module: Any = importlib.import_module(
     "agents.deep_forecaster.nodes.draft_claims"
 )
@@ -418,7 +419,7 @@ class ForecastRig:
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(graph_module, "ForecastRun", PinnedRun)
-        monkeypatch.setattr(research_module, "build_research_agent", self._agent)
+        monkeypatch.setattr(researcher_module, "build_agent", self._agent)
         monkeypatch.setattr(draft_claims_module, "ainvoke_structured", self._draft)
         monkeypatch.setattr(council_module, "member_model", self._member)
         monkeypatch.setattr(write_analysis_module, "ainvoke_structured", self._write)
@@ -437,8 +438,8 @@ class ForecastRig:
                 run.searches = rig.searches
                 run.failed_searches = rig.failed_searches
                 for source in rig.sources:
-                    run.sources[source.url] = source
-                return {"messages": []}
+                    run.pages[source.url] = source
+                return {"messages": [AIMessage("")]}
 
         return Agent()
 

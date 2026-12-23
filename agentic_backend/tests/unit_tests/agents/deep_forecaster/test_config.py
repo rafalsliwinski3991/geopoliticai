@@ -3,33 +3,22 @@
 from agents.deep_forecaster.config import (
     CLAIMS_LLM_SETTINGS,
     LIMITS,
-    RESEARCH_LLM_SETTINGS,
     WRITE_LLM_SETTINGS,
 )
+from agents.web_researcher.config import LIMITS as RESEARCH_LIMITS
 
 
 def test_the_step_budgets_leave_slack_under_the_wall() -> None:
     # Assert: research + claims + 2 * member (round 1 and its re-ask)
     # + member (round 2) + write.
     assert (
-        LIMITS.research_seconds
+        RESEARCH_LIMITS["forecasters"].wall_seconds
         + LIMITS.claims_seconds
         + 3 * LIMITS.member_seconds
         + LIMITS.write_seconds
         <= LIMITS.wall_seconds - 30
     )
     assert LIMITS.wall_seconds < 15 * 60
-
-
-def test_the_research_lead_uses_its_configured_model() -> None:
-    # Arrange
-    settings = RESEARCH_LLM_SETTINGS
-
-    # Act
-    actual = (settings.model, settings.reasoning_effort)
-
-    # Assert
-    assert actual == ("gpt-5.4-mini", "low")
 
 
 def test_the_write_call_times_out_with_its_step() -> None:

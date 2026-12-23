@@ -3,7 +3,7 @@
 These are the pydantic models a model call fills (`draft_claims`' structured
 output) or the answer carries. The run-level records live in `state.py`
 (review thread, #142): `EvidenceRef`, `Claim`, `DraftedClaims`, `Vote` and
-`Ballot` here; `ForecastState`, `ForecastRun`, `ResearchRun`, `ResearchOutcome`
+`Ballot` here; `ForecastState`, `ForecastRun`, `ResearchOutcome`
 and `ClaimTally` there.
 """
 

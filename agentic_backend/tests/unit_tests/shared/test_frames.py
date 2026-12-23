@@ -3,6 +3,7 @@ from pydantic import ValidationError
 
 from agents.deep_forecaster.consts import progress as deep_forecaster_progress
 from agents.orchestrator.consts.progress import SEARCH_PROGRESS
+from agents.web_researcher.consts import progress as researcher_progress
 from api import stream
 from shared.frames import (
     NODE_EVENT,
@@ -135,23 +136,23 @@ def test_an_unknown_node_event_is_refused() -> None:
         ),
         pytest.param(
             ProgressFrame(
-                node=deep_forecaster_progress.PROGRESS_NODE,
-                label=deep_forecaster_progress.SEARCH_PROGRESS_LABEL.format(
+                node=researcher_progress.PROGRESS_NODE,
+                label=researcher_progress.SEARCH_PROGRESS_LABELS["forecasters"].format(
                     used=1, cap=8
                 ),
             ),
-            'data: {"type": "progress", "node": "deep_forecaster", '
+            'data: {"type": "progress", "node": "web_researcher", '
             '"label": "Searching the forecasters\' sites (1 of 8)..."}\n\n',
-            id="deep forecaster search",
+            id="researcher search",
         ),
         pytest.param(
             ProgressFrame(
-                node=deep_forecaster_progress.PROGRESS_NODE,
-                label=deep_forecaster_progress.READ_PROGRESS_LABEL.format(count=3),
+                node=researcher_progress.PROGRESS_NODE,
+                label=researcher_progress.READ_PROGRESS_LABEL.format(count=3),
             ),
-            'data: {"type": "progress", "node": "deep_forecaster", '
+            'data: {"type": "progress", "node": "web_researcher", '
             '"label": "Reading sources (3 so far)..."}\n\n',
-            id="deep forecaster read",
+            id="researcher read",
         ),
         pytest.param(
             ProgressFrame(

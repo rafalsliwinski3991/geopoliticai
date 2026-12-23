@@ -6,12 +6,8 @@ annotated-doc==0.0.4
     # via fastapi
 annotated-types==0.7.0
     # via pydantic
-anthropic==1.9.0
-    # via langchain-anthropic
 anyio==4.15.1
     # via
-    #   anthropic
-    #   google-genai
     #   httpx
     #   httpx2
     #   langsmith
@@ -22,16 +18,12 @@ arize-phoenix-otel==0.17.1
     # via agent
 babel==2.18.0
     # via courlan
-bracex==3.0.1
-    # via wcmatch
 certifi==2026.2.25
     # via
     #   httpcore
     #   httpx
     #   requests
     #   trafilatura
-cffi==2.1.1 ; platform_python_implementation != 'PyPy'
-    # via cryptography
 charset-normalizer==3.5.1
     # via
     #   htmldate
@@ -46,27 +38,14 @@ colorama==0.4.6 ; sys_platform == 'win32'
     #   uvicorn
 courlan==1.4.0
     # via trafilatura
-cryptography==44.0.3
-    # via google-auth
 dateparser==1.4.2
     # via htmldate
-deepagents==0.7.19
-    # via agent
 distro==1.9.0
     # via
-    #   google-genai
     #   langsmith
     #   openai
-docstring-parser==0.18.0
-    # via anthropic
 fastapi==0.141.1
     # via agent
-filetype==1.2.0
-    # via langchain-google-genai
-google-auth==2.59.0
-    # via google-genai
-google-genai==2.25.0
-    # via langchain-google-genai
 googleapis-common-protos==1.72.0
     # via
     #   opentelemetry-exporter-otlp-proto-grpc
@@ -83,7 +62,9 @@ h11==0.16.0
 htmldate==1.10.0
     # via trafilatura
 httpcore==1.0.9
-    # via httpx
+    # via
+    #   httpx
+    #   openrouter
 httpcore2==2.3.0
     # via httpx2
 httptools==0.7.1
@@ -91,14 +72,12 @@ httptools==0.7.1
 httpx==0.28.1
     # via
     #   agent
-    #   google-genai
     #   langchain-core
     #   langgraph-sdk
     #   openai
+    #   openrouter
 httpx2==2.3.0
-    # via
-    #   anthropic
-    #   langsmith
+    # via langsmith
 idna==3.11
     # via
     #   anyio
@@ -106,36 +85,30 @@ idna==3.11
     #   httpx2
     #   requests
 jiter==0.13.0
-    # via
-    #   anthropic
-    #   openai
+    # via openai
 jsonpatch==1.33
     # via langchain-core
+jsonpath-python==1.1.6
+    # via openrouter
 jsonpointer==3.0.0
     # via jsonpatch
 justext==3.0.2
     # via trafilatura
 langchain==1.4.3
-    # via
-    #   agent
-    #   deepagents
-langchain-anthropic==1.7.4
-    # via deepagents
+    # via agent
 langchain-core==1.6.5
     # via
     #   agent
-    #   deepagents
     #   langchain
-    #   langchain-anthropic
-    #   langchain-google-genai
     #   langchain-openai
+    #   langchain-openrouter
     #   langgraph
     #   langgraph-checkpoint
     #   langgraph-prebuilt
     #   langgraph-sdk
-langchain-google-genai==4.4.0
-    # via deepagents
 langchain-openai==1.1.9
+    # via agent
+langchain-openrouter==0.2.9
     # via agent
 langchain-protocol==0.0.19
     # via
@@ -157,9 +130,7 @@ langgraph-prebuilt==1.1.0
 langgraph-sdk==0.4.5
     # via langgraph
 langsmith==0.14.1
-    # via
-    #   deepagents
-    #   langchain-core
+    # via langchain-core
 lxml==6.1.2
     # via
     #   htmldate
@@ -189,6 +160,8 @@ openinference-semantic-conventions==0.1.39
     #   arize-phoenix-otel
     #   openinference-instrumentation
     #   openinference-instrumentation-langchain
+openrouter==0.11.46
+    # via langchain-openrouter
 opentelemetry-api==1.44.0
     # via
     #   agent
@@ -238,7 +211,6 @@ ormsgpack==1.12.2
     # via langgraph-checkpoint
 packaging==25.0
     # via
-    #   deepagents
     #   langchain-core
     #   langsmith
     #   opentelemetry-instrumentation
@@ -254,25 +226,16 @@ psycopg-binary==3.3.5 ; implementation_name != 'pypy'
     # via psycopg
 psycopg-pool==3.3.1
     # via langgraph-checkpoint-postgres
-pyasn1==0.6.4
-    # via pyasn1-modules
-pyasn1-modules==0.4.2
-    # via google-auth
-pycparser==3.0 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
-    # via cffi
 pydantic==2.12.5
     # via
     #   agent
-    #   anthropic
     #   fastapi
-    #   google-genai
     #   langchain
-    #   langchain-anthropic
     #   langchain-core
-    #   langchain-google-genai
     #   langgraph
     #   langsmith
     #   openai
+    #   openrouter
 pydantic-core==2.41.5
     # via pydantic
 pyjwt==2.14.0
@@ -299,8 +262,6 @@ regex==2026.9.10
     #   tiktoken
 requests==2.34.2
     # via
-    #   google-auth
-    #   google-genai
     #   langsmith
     #   opentelemetry-exporter-otlp-proto-http
     #   requests-toolbelt
@@ -311,8 +272,6 @@ six==1.17.0
     # via python-dateutil
 sniffio==1.3.1
     # via
-    #   anthropic
-    #   google-genai
     #   langsmith
     #   openai
 sqlalchemy==2.0.54
@@ -320,9 +279,7 @@ sqlalchemy==2.0.54
 starlette==1.7.0
     # via fastapi
 tenacity==9.1.4
-    # via
-    #   google-genai
-    #   langchain-core
+    # via langchain-core
 tiktoken==0.12.0
     # via langchain-openai
 tld==0.13.2
@@ -338,11 +295,9 @@ truststore==0.10.4
 typing-extensions==4.16.0
     # via
     #   alembic
-    #   anthropic
     #   anyio
     #   arize-phoenix-otel
     #   fastapi
-    #   google-genai
     #   grpcio
     #   langchain-core
     #   langchain-protocol
@@ -386,11 +341,8 @@ uvloop==0.22.1 ; platform_python_implementation != 'PyPy' and sys_platform != 'c
     # via uvicorn
 watchfiles==1.1.1
     # via uvicorn
-wcmatch==11.0.1
-    # via deepagents
 websockets==16.1.1
     # via
-    #   google-genai
     #   langgraph-sdk
     #   langsmith
     #   uvicorn
