@@ -160,8 +160,9 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
 - The answer is the text of `api.stream.ANSWER_NODES` (`model`, the orchestrator's model node). Every
   other model is built with `TAG_NOSTREAM`. Text the orchestrator writes before a tool call is taken
   back with a `reset` frame.
-- The browser gives a turn `STREAM_TIMEOUT_MS` (`frontend/chat/src/lib/sse.ts`), which must stay
-  above the research and forecast wall caps together.
+- `api.stream.TURN_SECONDS` ends a slow turn with a 504 and its refund. It must stay above one
+  route's research and forecast wall caps together, and below the browser's `STREAM_TIMEOUT_MS`
+  (`frontend/chat/src/lib/sse.ts`), whose abort refunds nothing.
 
 ## Quota
 

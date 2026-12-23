@@ -15,12 +15,14 @@ export class HttpError extends Error {
 }
 
 // A turn researches and may then forecast for 14 minutes, and the browser
-// cannot know a turn's route before it asks, so every turn gets 20. nginx's
-// 600s `proxy_read_timeout` is the silence allowed between two frames, not a
-// total, and every long path emits progress well inside it. The 15-minute
-// access token is checked once at request start, so a stream may outlive it —
-// which is why header auth works here at all and why EventSource, which
-// cannot send a header, must never be used (brainstorm §4.3).
+// cannot know a turn's route before it asks, so every turn gets 20. The API
+// ends a turn a minute earlier (`TURN_SECONDS` in `api/stream.py`), because its
+// error refunds the turn and this abort does not. nginx's 600s
+// `proxy_read_timeout` is the silence allowed between two frames, not a total,
+// and every long path emits progress well inside it. The 15-minute access token
+// is checked once at request start, so a stream may outlive it — which is why
+// header auth works here at all and why EventSource, which cannot send a
+// header, must never be used (brainstorm §4.3).
 const STREAM_TIMEOUT_MS = 20 * 60 * 1000;
 const SSE_PREFIX = "data: ";
 

@@ -1,6 +1,9 @@
 import asyncio
 import logging
+import re
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, AsyncIterator, NoReturn
 from unittest.mock import patch
 
@@ -10,7 +13,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.messages.tool import tool_call_chunk
 from psycopg.errors import OperationalError
 
-from agents.orchestrator import build_initial_orchestrator_state
+from agents.orchestrator import OrchestratorContext, build_initial_orchestrator_state
 from agents.orchestrator.consts.progress import EXPERT_PROGRESS
 from api import quota as quota_module
 from api import rate_limit, stream
@@ -30,7 +33,7 @@ from shared.errors import (
     ResearchLimitError,
     SearchUnavailableError,
 )
-from shared.frames import TokenFrame
+from shared.frames import ProgressFrame, TokenFrame
 from unit_tests.api.conftest import (
     CHARGE_DAY,
     RecordingQuota,
@@ -40,6 +43,8 @@ from unit_tests.api.conftest import (
     _progress_labels,
     _turn_stream,
 )
+
+SSE_CLIENT = Path(__file__).parents[4] / "frontend" / "chat" / "src" / "lib" / "sse.ts"
 
 
 @pytest.mark.anyio
@@ -1391,3 +1396,92 @@ async def test_a_specialists_text_below_the_root_is_not_the_answer() -> None:
 
     # Assert
     assert events == []
+
+
+async def _wait_forever() -> AsyncIterator[stream.StreamEvent]:
+    """A turn stuck on a provider that never answers."""
+    await asyncio.Event().wait()
+    yield TokenFrame(content="unreachable")
+
+
+async def _report_forever() -> AsyncIterator[stream.StreamEvent]:
+    """A turn that keeps reporting progress and never finishes."""
+    while True:
+        await asyncio.sleep(0)
+        yield ProgressFrame(node="n", label="Still working...")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "endless", [_wait_forever, _report_forever], ids=["silent", "still reporting"]
+)
+async def test_a_turn_past_its_time_limit_ends_in_an_error_and_the_refund(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    quota: RecordingQuota,
+    endless: Callable[[], AsyncIterator[stream.StreamEvent]],
+) -> None:
+    """If the browser gives up first, the server sees a disconnect, which
+    refunds nothing: the user would pay for an answer they never got."""
+
+    # Arrange
+    async def turn(
+        graph: Any, graph_input: Any, thread_id: str, context: OrchestratorContext
+    ) -> AsyncIterator[stream.StreamEvent]:
+        assert context.charge is not None
+        await context.charge("forecast")
+        async for event in endless():
+            yield event
+
+    monkeypatch.setattr(stream, "TURN_SECONDS", 0.05)
+
+    # Act
+    with patch("api.stream._astream_answer", turn):
+        response = await client.post(
+            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
+        )
+
+    # Assert
+    assert _events(response.text)[-1] == {
+        "type": "error",
+        "status": ResearchLimitError.status,
+        "message": "This answer took too long and was stopped. Please try again.",
+    }
+    assert quota.refunds() == [("refund", 1, CHARGE_DAY, FORECAST_TURN_COST)]
+
+
+@pytest.mark.anyio
+async def test_a_timeout_inside_the_turn_is_not_reported_as_the_turns_limit(
+    client: httpx.AsyncClient,
+) -> None:
+    """A dependency's own timeout is a failure to look into, not a slow answer."""
+
+    # Arrange
+    async def turn(
+        graph: Any, graph_input: Any, thread_id: str, context: Any
+    ) -> AsyncIterator[stream.StreamEvent]:
+        raise TimeoutError
+        yield TokenFrame(content="unreachable")
+
+    # Act
+    with patch("api.stream._astream_answer", turn):
+        response = await client.post(
+            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
+        )
+
+    # Assert
+    assert _events(response.text)[-1]["status"] == 500
+
+
+def test_the_server_ends_a_turn_before_the_browser_gives_up() -> None:
+    """The two limits live in two languages, and only this order refunds a slow turn."""
+    # Arrange
+    source = SSE_CLIENT.read_text(encoding="utf-8")
+    limit = re.search(r"STREAM_TIMEOUT_MS = (\d+) \* 60 \* 1000;", source)
+    assert limit is not None
+
+    # Act
+    browser_seconds = int(limit.group(1)) * 60
+
+    # Assert
+    assert stream.TURN_SECONDS < browser_seconds

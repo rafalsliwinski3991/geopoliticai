@@ -35,7 +35,7 @@ class LLMInvocationError(PipelineError):
 
 
 class ResearchLimitError(PipelineError):
-    """A forecast ran past a wall-time cap.
+    """A forecast, or a whole turn, ran past a wall-time cap.
 
     A hard error, never a degraded answer (brainstorm 2026Sep28). The search
     cap is a soft stop instead (plan review): it returns a message to the model

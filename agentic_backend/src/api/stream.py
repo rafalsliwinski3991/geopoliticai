@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator
 
@@ -30,7 +32,7 @@ from db.web.sql import (
     title_from,
 )
 from shared.config import MAX_ANSWER_CHARS, bind_log_context
-from shared.errors import PipelineError, QuotaExceededError
+from shared.errors import PipelineError, QuotaExceededError, ResearchLimitError
 from shared.frames import (
     NODE_EVENT,
     ErrorFrame,
@@ -60,6 +62,11 @@ ANSWER_PROGRESS = ProgressFrame(node="answer", label="Writing the answer...")
 # The orchestrator writes every answer, in the `model` node of its agent. The
 # specialists' own models are tagged `TAG_NOSTREAM` and run below the root.
 ANSWER_NODES = frozenset({"model"})
+
+# One whole turn's limit, under the browser's 20 minutes (`STREAM_TIMEOUT_MS` in
+# `sse.ts`): past that the server would see a disconnect, which refunds nothing.
+TURN_SECONDS = 19 * 60.0
+TURN_LIMIT_MESSAGE = "This answer took too long and was stopped. Please try again."
 
 
 @dataclass(frozen=True)
@@ -157,6 +164,29 @@ async def _astream_answer(
             yield TokenFrame(content=text)
 
 
+async def _limit_turn(
+    events: AsyncIterator[StreamEvent],
+) -> AsyncGenerator[StreamEvent, None]:
+    """Pass `events` on, and fail the turn once `TURN_SECONDS` have passed.
+
+    Each wait gets the time that is left. One timeout around the whole loop
+    would span its `yield`s and could cancel the reader instead.
+    """
+    deadline = asyncio.get_running_loop().time() + TURN_SECONDS
+    while True:
+        limit = asyncio.timeout_at(deadline)
+        try:
+            async with limit:
+                event = await anext(events)
+        except StopAsyncIteration:
+            return
+        except TimeoutError as exc:
+            if not limit.expired():
+                raise
+            raise ResearchLimitError(TURN_LIMIT_MESSAGE) from exc
+        yield event
+
+
 @router.post("/run_pipeline/stream")
 async def run_pipeline_stream_endpoint(
     payload: RunPipelineRequest,
@@ -217,11 +247,13 @@ async def run_pipeline_stream_endpoint(
 
         try:
             yield encode_frame(THINKING_PROGRESS)
-            async for event in _astream_answer(
-                graph,
-                build_initial_orchestrator_state(payload.query),
-                payload.thread_id,
-                OrchestratorContext(charge=charge),
+            async for event in _limit_turn(
+                _astream_answer(
+                    graph,
+                    build_initial_orchestrator_state(payload.query),
+                    payload.thread_id,
+                    OrchestratorContext(charge=charge),
+                )
             ):
                 match event:
                     case ProgressFrame():
