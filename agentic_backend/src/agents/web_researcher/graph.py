@@ -6,10 +6,16 @@ import logging
 from typing import Any
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    AgentState,
+    ModelCallLimitMiddleware,
+    hook_config,
+)
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
+from langgraph.runtime import Runtime
 from langgraph.types import StreamWriter
 
 from agents.capped_run import invoke_capped
@@ -25,6 +31,10 @@ RESEARCH_FAILED_MESSAGE = "The research failed."
 STOPPED_FINDINGS = "Research stopped at its {reason}; {pages} pages were read."
 TIME_LIMIT = "time limit"
 CALL_LIMIT = "model call limit"
+READ_REMINDER = (
+    "You have read no page yet. Call `read` on the most relevant results, "
+    "then write your findings."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -33,17 +43,44 @@ def build_model() -> BaseChatModel:
     return build_openrouter_model(RESEARCH_LLM_SETTINGS)
 
 
+class ReadBeforeFinishing(AgentMiddleware[AgentState[Any]]):
+    """Send a researcher that found results but read none back to read, once."""
+
+    def __init__(self, run: ResearchRun) -> None:
+        """Watch this run's results and pages."""
+        super().__init__()
+        self.run = run
+
+    @hook_config(can_jump_to=["model"])
+    async def aafter_model(
+        self, state: AgentState[Any], runtime: Runtime[None]
+    ) -> dict[str, Any] | None:
+        """Return the reminder when the model is about to stop too early."""
+        reply = state["messages"][-1]
+        if (
+            getattr(reply, "tool_calls", None)
+            or self.run.sent_back_to_read
+            or self.run.pages
+            or not self.run.candidates
+        ):
+            return None
+        self.run.sent_back_to_read = True
+        return {"messages": [HumanMessage(READ_REMINDER)], "jump_to": "model"}
+
+
 def build_agent(run: ResearchRun) -> Any:
     """Construct the agent for one run; its tools close over the run's budget."""
+    middleware: list[AgentMiddleware[Any, Any]] = [
+        ModelCallLimitMiddleware(
+            run_limit=run.limits.max_model_calls, exit_behavior="error"
+        ),
+        ReadBeforeFinishing(run),
+    ]
     return create_agent(
         build_model(),
         build_tools(run),
         system_prompt=SYSTEM_PROMPTS[run.source_list],
-        middleware=[
-            ModelCallLimitMiddleware(
-                run_limit=run.limits.max_model_calls, exit_behavior="error"
-            )
-        ],
+        middleware=middleware,
         name="web_researcher",
     )
 
@@ -100,6 +137,7 @@ async def research_web(
                     >= run.limits.max_pages,
                     "research.time_limit_hit": stopped == TIME_LIMIT,
                     "research.model_call_limit_hit": stopped == CALL_LIMIT,
+                    "research.sent_back_to_read": run.sent_back_to_read,
                     "research.forecasters_searched": len(run.forecasters_searched),
                     "research.forecasters": sorted(run.forecasters_searched),
                     "research.search_concurrency": run.limits.max_search_concurrency,

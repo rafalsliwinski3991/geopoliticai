@@ -44,6 +44,8 @@ class ResearchRun:
     failed_searches: int = 0
     empty_searches: int = 0
     unreadable_pages: int = 0
+    # Set once, when the model tried to stop with results and no page read.
+    sent_back_to_read: bool = False
     # Reads in flight: counted against `max_pages` before the fetch awaits, so
     # parallel reads cannot overshoot the cap.
     reserved: int = 0

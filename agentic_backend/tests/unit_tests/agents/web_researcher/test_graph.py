@@ -217,16 +217,57 @@ async def test_forecaster_research_past_its_time_limit_keeps_the_pages_read(
 
 
 @pytest.mark.anyio
+async def test_a_researcher_that_stops_before_reading_is_sent_back_to_read(
+    monkeypatch: pytest.MonkeyPatch,
+    web: FakeWeb,
+    phoenix_spans: InMemorySpanExporter,
+) -> None:
+    """A live forecast failed after nine searches because the model never read a
+    result, though there were results to read."""
+    # Arrange
+    model = script(
+        monkeypatch,
+        [
+            search(["Sudan talks"]),
+            AIMessage("I found some pages."),
+            read([PAGE], 1),
+            AIMessage(FINDINGS),
+        ],
+    )
+
+    # Act
+    research = await research_web(QUESTION, "news", lambda _: None)
+
+    # Assert
+    assert [page.url for page in research.pages] == [PAGE]
+    assert research.findings == FINDINGS
+    assert "read" in model.prompts[2][-1].text
+    (span,) = [
+        s for s in phoenix_spans.get_finished_spans() if s.name == "web_research"
+    ]
+    assert dict(span.attributes or {})["research.sent_back_to_read"] is True
+
+
+@pytest.mark.anyio
 async def test_research_that_reads_nothing_is_a_missing_sources_error(
     monkeypatch: pytest.MonkeyPatch, web: FakeWeb
 ) -> None:
-    """With no page there is nothing to cite, so the turn must not be answered."""
+    """With no page there is nothing to cite, so the turn must not be answered.
+    The model is sent back to read once, never twice."""
     # Arrange
-    script(monkeypatch, [search(["Sudan talks"]), AIMessage("Nothing to read.")])
+    model = script(
+        monkeypatch,
+        [
+            search(["Sudan talks"]),
+            AIMessage("Nothing to read."),
+            AIMessage("Still nothing."),
+        ],
+    )
 
     # Act + Assert
     with pytest.raises(NoSourcesError):
         await research_web(QUESTION, "news", lambda _: None)
+    assert len(model.prompts) == 3
 
 
 @pytest.mark.anyio

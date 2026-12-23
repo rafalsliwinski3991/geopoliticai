@@ -128,8 +128,9 @@ deep_forecaster  START -> draft_claims -> council_round_1 -> council_round_2
 - The supervisor's final answer is the one the user reads, so it may alter a specialist's links or
   vote counts; the evals check both (ADR 3).
 - `web_researcher`: `config.LIMITS` caps each list's searches, pages, model calls, and wall time.
-  It stores whole pages and returns short findings. A limit ends the run with what was read; no
-  readable page is `NoSourcesError`, and every search failing is `SearchUnavailableError`. The
+  It stores whole pages and returns short findings. A model that stops with results and no page
+  read is sent back once. A limit ends the run with what was read; no readable page is
+  `NoSourcesError`, and every search failing is `SearchUnavailableError`. The
   `expert` answers in the user's language; research questions are English.
 - Deep forecaster: a fixed workflow with one backward edge, over the pages the caller passes in.
   The council, one paid model per vendor through OpenRouter, reads only the passages the drafter
