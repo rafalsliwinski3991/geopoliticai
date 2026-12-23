@@ -1,35 +1,27 @@
 import asyncio
 import logging
+import re
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, AsyncIterator, NoReturn
 from unittest.mock import patch
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessage
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.types import Command
+from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.messages.tool import tool_call_chunk
 from psycopg.errors import OperationalError
 
-from agents.orchestrator import build_graph, build_initial_orchestrator_state
-from agents.orchestrator.consts.progress import SEARCH_PROGRESS
-from agents.orchestrator.state import OrchestratorContext
-from agents.reporter import ResumeIntent
-from agents.reporter.consts.messages import (
-    CANCELLED_NOTICE,
-    NO_MATERIAL_NOTICE,
-    REVISION_CAP_NOTICE,
-)
-from agents.reporter.consts.progress import OUTLINE_PROGRESS, REPORT_PROGRESS
+from agents.orchestrator import OrchestratorContext, build_initial_orchestrator_state
+from agents.orchestrator.consts.progress import EXPERT_PROGRESS
 from api import quota as quota_module
 from api import rate_limit, stream
 from api.app import app
-from models import OutlinePause
 from shared import config
 from shared.config import (
     DAILY_RESEARCH_TURNS,
     DAILY_RESEARCH_TURNS_ALL_USERS,
-    FOOTER_PREFIX,
     FORECAST_TURN_COST,
     MAX_DAILY_REFUND_UNITS,
     LogContextFilter,
@@ -41,25 +33,25 @@ from shared.errors import (
     ResearchLimitError,
     SearchUnavailableError,
 )
-from shared.frames import NoticeEvent, PauseFrame, ProgressFrame, TokenFrame
-from unit_tests.agents.orchestrator.conftest import ScriptedChatModel
+from shared.frames import ProgressFrame, TokenFrame
 from unit_tests.api.conftest import (
     CHARGE_DAY,
     RecordingQuota,
     _client_with_token,
     _events,
     _mint_token,
-    _pending_pause_async,
     _progress_labels,
     _turn_stream,
 )
+
+SSE_CLIENT = Path(__file__).parents[4] / "frontend" / "chat" / "src" / "lib" / "sse.ts"
 
 
 @pytest.mark.anyio
 async def test_unknown_legacy_field_is_ignored(client: httpx.AsyncClient) -> None:
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         # Arrange
         yield TokenFrame(content="answer")
@@ -91,7 +83,7 @@ async def test_sync_route_is_gone(client: httpx.AsyncClient) -> None:
 async def test_stream_progress_tokens_result(client: httpx.AsyncClient) -> None:
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         # Arrange
         yield TokenFrame(content="Hello ")
@@ -115,11 +107,7 @@ async def test_stream_progress_tokens_result(client: httpx.AsyncClient) -> None:
         "Thinking...",
         "Writing the answer...",
     ]
-    assert all(
-        event.get("label") != "Searching and reading sources..." for event in events
-    )
     assert events[-1]["output"] == "Hello world."
-    assert events[-1]["kind"] == "answer"
     assert events[-1]["truncated"] is False
 
 
@@ -127,19 +115,15 @@ async def test_stream_progress_tokens_result(client: httpx.AsyncClient) -> None:
 async def test_forwarded_progress_reaches_the_browser_verbatim(
     client: httpx.AsyncClient,
 ) -> None:
-    """A node's progress payload is forwarded as the SSE frame itself.
-
-    Replaces `test_expert_route_emits_the_search_frame`: the "Searching and
-    reading sources..." frame is now emitted by `classify` through its writer
-    and must arrive key for key, with nothing re-wrapped by `_generate`.
-    """
+    """A tool's progress frame must arrive key for key, with nothing re-wrapped
+    by `_generate`."""
 
     # Arrange
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield SEARCH_PROGRESS
+        yield EXPERT_PROGRESS
 
     # Act
     with patch("api.stream._astream_answer", turn):
@@ -150,94 +134,13 @@ async def test_forwarded_progress_reaches_the_browser_verbatim(
     events = _events(response.text)
     assert _progress_labels(events) == [
         "Thinking...",
-        "Searching and reading sources...",
+        "Analysing the sources...",
     ]
     assert events[1] == {
         "type": "progress",
-        "node": "search_and_fetch",
-        "label": "Searching and reading sources...",
+        "node": "expert",
+        "label": "Analysing the sources...",
     }
-
-
-@pytest.mark.anyio
-async def test_a_report_emits_no_answer_progress(client: httpx.AsyncClient) -> None:
-    """The report path announces itself from `write`; "Writing the answer..."
-    must not follow it, because `progressLog` never dedupes."""
-
-    # Arrange
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        # Arrange
-        yield REPORT_PROGRESS
-        yield stream._ReportStarted()
-        yield TokenFrame(content="Section one. ")
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-        )
-    # Assert
-    events = _events(response.text)
-    assert _progress_labels(events) == ["Thinking...", "Writing the report..."]
-    assert all(event.get("label") != "Writing the answer..." for event in events)
-    assert events[-1]["kind"] == "report"
-
-
-@pytest.mark.anyio
-async def test_a_notice_is_the_answer_and_emits_no_answer_progress(
-    client: httpx.AsyncClient,
-) -> None:
-    """A refusal or cancellation arrives whole; nothing is being written."""
-
-    # Arrange
-    # Arrange
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        yield NoticeEvent(text=CANCELLED_NOTICE)
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-        )
-    # Assert
-    events = _events(response.text)
-    assert _progress_labels(events) == ["Thinking..."]
-    assert events[-1]["type"] == "result"
-    assert events[-1]["output"] == CANCELLED_NOTICE
-    assert events[-1]["kind"] == "answer"
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    "notice", [NO_MATERIAL_NOTICE, CANCELLED_NOTICE, REVISION_CAP_NOTICE]
-)
-async def test_cancel_and_revision_cap_resumes_end_as_answers(
-    client: httpx.AsyncClient, notice: str
-) -> None:
-    """Neither notice ever reaches `write`, so neither may be a report — a
-    report label puts a Download .md button on the cancellation text."""
-
-    # Arrange
-    # Arrange
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        yield NoticeEvent(text=notice)
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-        )
-    # Assert
-    events = _events(response.text)
-    assert events[-1]["type"] == "result"
-    assert events[-1]["kind"] == "answer"
-    assert events[-1]["output"] == notice
 
 
 @pytest.mark.anyio
@@ -268,9 +171,9 @@ async def test_an_unknown_custom_event_is_skipped(
         ) -> AsyncIterator[tuple[Any, str, Any]]:
             yield ((), "custom", custom_event)
             yield (
-                ("",),
+                (),
                 "messages",
-                (AIMessage("Answer."), {"langgraph_node": "supervisor"}),
+                (AIMessage("Answer."), {"langgraph_node": "model"}),
             )
 
     # Act
@@ -286,327 +189,6 @@ async def test_an_unknown_custom_event_is_skipped(
 
 
 @pytest.mark.anyio
-async def test_an_empty_notice_sends_no_token(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An empty notice is no answer, so it sends no token and no answer progress.
-
-    The guard sits in `_astream_answer`, so this drives the endpoint over a fake
-    graph that yields only the empty notice. Without the guard the browser would
-    see a "Writing the answer..." step and an empty token for a turn with nothing
-    to write.
-    """
-
-    # Arrange
-    class _FakeGraph:
-        async def astream(
-            self, graph_input: Any, config: Any, **kwargs: Any
-        ) -> AsyncIterator[tuple[Any, str, Any]]:
-            yield ((), "custom", NoticeEvent(text=""))
-
-    monkeypatch.setattr(app.state, "graph", _FakeGraph())
-
-    # Act
-    response = await client.post(
-        "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-    )
-
-    # Assert
-    events = _events(response.text)
-    assert _progress_labels(events) == ["Thinking..."]
-    assert all(event["type"] != "token" for event in events)
-    assert events[-1] == {
-        "type": "error",
-        "status": 502,
-        "message": "The model returned an empty answer.",
-    }
-
-
-@pytest.mark.anyio
-async def test_a_pause_frame_ends_the_stream_without_a_result(
-    client: httpx.AsyncClient,
-) -> None:
-    # Arrange
-    pause = {
-        "outline": ["Section one", "Section two"],
-        "notice": "",
-        "revisions_used": 0,
-        "revisions_allowed": 3,
-    }
-
-    # Arrange
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        yield PauseFrame.model_validate(pause)
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-        )
-    # Assert
-    events = _events(response.text)
-    assert [event["type"] for event in events] == ["progress", "pause"]
-    assert set(events[-1]) == {
-        "type",
-        "outline",
-        "notice",
-        "revisions_used",
-        "revisions_allowed",
-    }
-    assert "kind" not in events[-1]
-    assert events[-1]["outline"] == pause["outline"]
-
-
-@pytest.mark.anyio
-async def test_resume_with_no_pending_pause_is_a_409_error_frame(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The 409 arrives as an SSE error frame on an HTTP 200: a checkpoint read
-    must not be able to change the committed status for any branch."""
-
-    # Arrange
-    # Arrange
-    async def no_pause(graph: Any, thread_id: str) -> OutlinePause | None:
-        return None
-
-    async def intent(text: str, pause: OutlinePause) -> ResumeIntent:
-        raise AssertionError("classify_resume_intent must not run without a pause")
-
-    monkeypatch.setattr(stream, "_pending_pause", no_pause)
-    monkeypatch.setattr(stream, "classify_resume_intent", intent)
-
-    called = False
-
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        nonlocal called
-        called = True
-        yield TokenFrame(content="never")
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"resume": "yes", "thread_id": "t-1"}
-        )
-    # Assert
-    assert response.status_code == 200
-    events = _events(response.text)
-    assert [event["type"] for event in events] == ["progress", "error"]
-    assert events[-1]["status"] == 409
-    assert not called
-
-
-@pytest.mark.anyio
-async def test_pending_pause_returns_none_without_a_checkpointer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The real `_pending_pause` answers None for a checkpointer-less graph.
-
-    A graph with no checkpointer — `build_graph()` under `make test` and
-    `langgraph dev` — cannot hold a pause at all, so None is the true answer,
-    not a fallback. If the `checkpointer` guard ever regressed, `aget_state`
-    would raise `ValueError("No checkpointer set")` and a stale resume would
-    surface as a 500 instead of the intended 409.
-    """
-
-    # Arrange
-    # Arrange
-    graph = build_graph()
-    # Act
-    # Assert
-    assert await stream._pending_pause(graph, "t-1") is None
-
-
-@pytest.mark.anyio
-async def test_an_approve_resume_sends_a_resume_command(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    # Arrange
-    async def pending(graph: Any, thread_id: str) -> OutlinePause | None:
-        return OutlinePause.model_validate(
-            {
-                "outline": ["Section one"],
-                "notice": "",
-                "revisions_used": 1,
-                "revisions_allowed": 3,
-            }
-        )
-
-    async def intent(text: str, pause: OutlinePause) -> ResumeIntent:
-        return ResumeIntent(action="approve", instruction="")
-
-    monkeypatch.setattr(stream, "_pending_pause", pending)
-    monkeypatch.setattr(stream, "classify_resume_intent", intent)
-
-    seen: list[Any] = []
-
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        seen.append(graph_input)
-        yield TokenFrame(content="The report.")
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"resume": "go ahead", "thread_id": "t-1"}
-        )
-    # Assert
-    assert response.status_code == 200
-    assert isinstance(seen[0], Command)
-    assert seen[0].resume == {"action": "approve", "instruction": ""}
-
-
-@pytest.mark.anyio
-async def test_an_approve_resume_proceeds_at_the_cap(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, quota: RecordingQuota
-) -> None:
-    """Approving a pending report is free: the quota must never strand it."""
-
-    # Arrange
-    # Arrange
-    async def pending(graph: Any, thread_id: str) -> OutlinePause | None:
-        return OutlinePause.model_validate(
-            {
-                "outline": ["Section one"],
-                "notice": "",
-                "revisions_used": 1,
-                "revisions_allowed": 3,
-            }
-        )
-
-    async def intent(text: str, pause: OutlinePause) -> ResumeIntent:
-        return ResumeIntent(action="approve", instruction="")
-
-    async def exhausted(pool: Any, *, user_id: int) -> int:
-        return DAILY_RESEARCH_TURNS
-
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        yield TokenFrame(content="The report.")
-
-    monkeypatch.setattr(stream, "_pending_pause", pending)
-    monkeypatch.setattr(stream, "classify_resume_intent", intent)
-    monkeypatch.setattr(quota_module, "quota_used", exhausted)
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"resume": "go ahead", "thread_id": "t-1"}
-        )
-    # Assert
-    assert response.status_code == 200
-    assert _events(response.text)[-1]["type"] == "result"
-    assert quota.calls == []
-
-
-@pytest.mark.anyio
-async def test_a_new_question_resume_starts_a_fresh_turn(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    # Arrange
-    async def pending(graph: Any, thread_id: str) -> OutlinePause | None:
-        return OutlinePause.model_validate(
-            {
-                "outline": ["Section one"],
-                "notice": "",
-                "revisions_used": 1,
-                "revisions_allowed": 3,
-            }
-        )
-
-    async def intent(text: str, pause: OutlinePause) -> ResumeIntent:
-        return ResumeIntent(action="new_question", instruction="")
-
-    monkeypatch.setattr(stream, "_pending_pause", pending)
-    monkeypatch.setattr(stream, "classify_resume_intent", intent)
-
-    seen: list[Any] = []
-
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        seen.append(graph_input)
-        yield TokenFrame(content="A fresh answer.")
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream",
-            json={"resume": "What changed on the eastern flank?", "thread_id": "t-1"},
-        )
-    # Assert
-    assert response.status_code == 200
-    assert not isinstance(seen[0], Command)
-    assert seen[0]["messages"][-1].text == "What changed on the eastern flank?"
-    events = _events(response.text)
-    assert events[-1]["type"] == "result"
-    assert events[-1]["kind"] == "answer"
-
-
-@pytest.mark.anyio
-async def test_a_query_turn_never_reads_the_checkpoint(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Only the resume path reads the checkpoint: an ordinary turn gains no
-    new database dependency and no new failure mode."""
-
-    # Arrange
-    # Arrange
-    async def boom(graph: Any, thread_id: str) -> OutlinePause | None:
-        raise AssertionError("checkpoint read on a plain query turn")
-
-    monkeypatch.setattr(stream, "_pending_pause", boom)
-
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        yield TokenFrame(content="fine")
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-        )
-    # Assert
-    assert response.status_code == 200
-    events = _events(response.text)
-    assert events[-1]["type"] == "result"
-    assert events[-1]["output"] == "fine"
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("report_kind", "expected"), [(True, "report"), (False, "answer")]
-)
-async def test_result_kind_is_stamped_from_the_write_node(
-    client: httpx.AsyncClient, report_kind: bool, expected: str
-) -> None:
-    # Arrange
-    # Arrange
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        if report_kind:
-            yield stream._ReportStarted()
-        yield TokenFrame(content="text")
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-        )
-    # Assert
-    events = _events(response.text)
-    assert events[-1]["kind"] == expected
-
-
-@pytest.mark.anyio
 async def test_a_stream_of_exactly_max_answer_chars_is_not_truncated(
     client: httpx.AsyncClient,
 ) -> None:
@@ -616,7 +198,7 @@ async def test_a_stream_of_exactly_max_answer_chars_is_not_truncated(
     # Arrange
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         yield TokenFrame(content="a" * (config.MAX_ANSWER_CHARS - 10))
         yield TokenFrame(content="b" * 10)
@@ -639,7 +221,7 @@ async def test_stream_caps_answer_size(client: httpx.AsyncClient) -> None:
     fully_consumed = False
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         # Arrange
         nonlocal fully_consumed
@@ -664,7 +246,7 @@ async def test_stream_caps_answer_size(client: httpx.AsyncClient) -> None:
 async def test_stream_error_has_no_result(client: httpx.AsyncClient) -> None:
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         # Arrange
         raise NoSourcesError("nothing usable")
@@ -706,10 +288,8 @@ async def test_thread_id_shape_is_validated(client: httpx.AsyncClient) -> None:
 
 @pytest.mark.anyio
 async def test_query_validation(client: httpx.AsyncClient) -> None:
-    # Arrange
-    # Arrange
-    # Act
-    # Assert
+    """A turn is one non-empty query; a `resume` reply is no longer a turn."""
+    # Act + Assert
     assert (
         await client.post(
             "/api/run_pipeline/stream", json={"query": "", "thread_id": "t-1"}
@@ -725,7 +305,7 @@ async def test_query_validation(client: httpx.AsyncClient) -> None:
     assert (
         await client.post(
             "/api/run_pipeline/stream",
-            json={"query": "x", "resume": "y", "thread_id": "t-1"},
+            json={"resume": "approve", "thread_id": "t-1"},
         )
     ).status_code == 422
 
@@ -745,7 +325,7 @@ async def test_stream_reports_error_status_per_type(
     # Arrange
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         raise error
         yield TokenFrame(content="never")
@@ -762,248 +342,27 @@ async def test_stream_reports_error_status_per_type(
     assert events[-1]["message"] == str(error)
 
 
-def test_answer_nodes_stream_write_and_never_reporter() -> None:
-    """Measured: on the refusal and cancel paths the `reporter` node's
-    completed AIMessage arrives in `messages` mode tagged `reporter`, and that
-    same text already reaches the browser through the node's own notice event.
-    Adding "reporter" here would print every refusal twice."""
-
-    # Assert
-    assert "write" in stream.ANSWER_NODES
-    assert "reporter" not in stream.ANSWER_NODES
-
-
 def test_search_progress_no_longer_lives_in_api() -> None:
     """The frame is emitted by `classify` and merely forwarded; the constant
     in `api/stream.py` is dead and must not be quietly left behind."""
 
     # Assert
-    assert not hasattr(stream, "SEARCH_PROGRESS")
-
-
-def _patch_expert_evidence_and_answer(monkeypatch: pytest.MonkeyPatch) -> None:
-    import importlib
-
-    from langchain_core.language_models.fake_chat_models import FakeListChatModel
-
-    from models import Candidate, Source
-
-    search_module = importlib.import_module("agents.expert.nodes.search_and_fetch")
-    llm_module = importlib.import_module("services.llm")
-
-    async def candidates(query: str, policy: Any) -> list[Candidate]:
-        return [Candidate("title", "https://reuters.com/x", "reuters.com")]
-
-    async def sources(items: list[Candidate], policy: Any) -> list[Source]:
-        return [Source("title", "https://reuters.com/x", "The values are 17 and 25.")]
-
-    monkeypatch.setattr(search_module, "search_allowlisted", candidates)
-    monkeypatch.setattr(search_module, "fetch_sources", sources)
-    monkeypatch.setattr(
-        llm_module,
-        "_build_client",
-        lambda settings: FakeListChatModel(responses=["Hello world."]),
-    )
+    assert not hasattr(stream, "EXPERT_PROGRESS")
 
 
 @pytest.mark.anyio
-async def test_a_depth_answer_with_a_calculation_charges_one_unit(
-    monkeypatch: pytest.MonkeyPatch,
-    client: httpx.AsyncClient,
-    quota: RecordingQuota,
-) -> None:
-    """Calculating is part of the ordinary expert turn, not a second paid turn."""
+async def test_astream_answer_forwards_an_unstreamed_answer_as_a_token() -> None:
+    """A model that returns its answer whole, with no chunks first, must still
+    reach the browser."""
     # Arrange
-    import importlib
-
-    from agents.expert.calculation import CalculationDecision
-    from services.code_sandbox import CodeRun
-
-    calculation = importlib.import_module("agents.expert.calculation")
-    supervisor = importlib.import_module("agents.orchestrator.nodes.supervisor")
-    query = "Give me an in-depth analysis of the spending totals."
-    code = "print(17 + 25)"
-    runs: list[str] = []
-
-    async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
-        return CalculationDecision(code=code)
-
-    async def run(code: str) -> CodeRun:
-        runs.append(code)
-        return CodeRun("ok", "42", "", 0, False, 1)
-
-    expert = AIMessage(
-        content="",
-        tool_calls=[
-            {
-                "name": "run_expert",
-                "args": {"query": query, "search_query": "spending totals"},
-                "id": "depth-answer",
-            }
-        ],
-    )
-    _patch_expert_evidence_and_answer(monkeypatch)
-    supervisor_model = ScriptedChatModel([expert])
-    footer_model = ScriptedChatModel([AIMessage("Next steps")])
-    monkeypatch.setattr(calculation, "ainvoke_structured", decide)
-    monkeypatch.setattr(calculation, "run_code", run)
-    monkeypatch.setattr(
-        supervisor, "_build_supervisor_client", lambda: supervisor_model
-    )
-    monkeypatch.setattr(supervisor, "_build_footer_client", lambda: footer_model)
-    monkeypatch.setattr(app.state, "graph", build_graph(), raising=False)
-    research_cost = 1
-    expected_answer = "Hello world.\n\n---\nNext steps"
-
-    # Act
-    response = await client.post(
-        "/api/run_pipeline/stream", json={"query": query, "thread_id": "t-1"}
-    )
-
-    # Assert
-    events = _events(response.text)
-    tokens = "".join(event["content"] for event in events if event["type"] == "token")
-    assert tokens == expected_answer
-    assert events[-1]["type"] == "result"
-    assert events[-1]["output"] == expected_answer
-    assert runs == [code]
-    assert quota.calls == [
-        ("site", DAILY_RESEARCH_TURNS_ALL_USERS, research_cost),
-        ("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, research_cost),
-    ]
-
-
-@pytest.mark.parametrize(
-    ("destination", "expected"),
-    [("geopolitical", "Hello world."), ("other", "Hello world."), ("report", "")],
-)
-@pytest.mark.anyio
-async def test_astream_answer_streams_the_answer_of_either_branch(
-    monkeypatch: pytest.MonkeyPatch, destination: str, expected: str
-) -> None:
-    """The one test that actually executes `_astream_answer`.
-
-    Covers `subgraphs=True`, the three-tuple unpacking, the custom-mode
-    forwarding, the `langgraph_node` filter across the answer nodes, the
-    `AIMessage` narrowing, and `message.text` together; every other test
-    here patches it out. The geopolitical case is the regression guard for
-    nested-subgraph streaming: without `subgraphs=True` it yields nothing at
-    all. The report case drives the real graph with a checkpointer and
-    asserts the pause event that `updates` mode carries — and, because the
-    namespace guards in `test_orchestrator_graph.py` never call
-    `_astream_answer`, its report case is also the only API-level guard for
-    §4.18's namespace rule on either branch.
-    """
-    # Arrange
-    import importlib
-
-    from agents.expert.calculation import CalculationDecision
-    from agents.reporter.state import OutlineDraft
-
-    calculation_module = importlib.import_module("agents.expert.calculation")
-    supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
-    outline_module = importlib.import_module("agents.reporter.nodes.outline")
-    graph_module = importlib.import_module("agents.orchestrator.graph")
-
-    async def draft(*args: Any, **kwargs: Any) -> OutlineDraft:
-        return OutlineDraft(sections=["Section one"], notice="")
-
-    async def decide(*args: Any, **kwargs: Any) -> CalculationDecision:
-        return CalculationDecision(code=None)
-
-    _patch_expert_evidence_and_answer(monkeypatch)
-    monkeypatch.setattr(calculation_module, "ainvoke_structured", decide)
-    monkeypatch.setattr(outline_module, "ainvoke_structured", draft)
-
-    calls = {
-        "geopolitical": {
-            "name": "run_expert",
-            "args": {"query": "question"},
-            "id": "call-1",
-        },
-        "report": {
-            "name": "run_reporter",
-            "args": {"topic": "question"},
-            "id": "call-2",
-        },
-    }
-    supervisor_fake = ScriptedChatModel(
-        [
-            AIMessage(content="", tool_calls=[calls[destination]])
-            if destination in calls
-            else AIMessage(content="Hello world.")
-        ]
-    )
-    footer_fake = ScriptedChatModel([AIMessage("1. Next steps")])
-    monkeypatch.setattr(
-        supervisor_module, "_build_supervisor_client", lambda: supervisor_fake
-    )
-    monkeypatch.setattr(supervisor_module, "_build_footer_client", lambda: footer_fake)
-
-    state = build_initial_orchestrator_state("question")
-    if destination == "report":
-        # The refusal is a pure function of the thread: without a cited
-        # assistant turn the orchestrator never invokes the child at all.
-        state["messages"].append(AIMessage("Here it is [1](https://reuters.com/x)."))
-        graph = graph_module.build_graph(checkpointer=InMemorySaver())
-    else:
-        graph = graph_module.build_graph()
-
-    # Act
-    events = [event async for event in stream._astream_answer(graph, state, "t-1")]
-    # Assert
-    tokens = "".join(event.content for event in events if isinstance(event, TokenFrame))
-    assert tokens == expected
-    if destination == "geopolitical":
-        assert SEARCH_PROGRESS in events
-    if destination == "other":
-        assert [event for event in events if isinstance(event, ProgressFrame)] == []
-    if destination == "report":
-        # API-level guard for §4.18's namespace rule: the raw-graph tests in
-        # test_orchestrator_graph.py never call `_astream_answer`, so without
-        # these two assertions a regression here would reach the browser
-        # untested. Exactly one pause — the `__interrupt__` is emitted twice,
-        # and only the empty-namespace copy may pass the `updates` filter —
-        # and OUTLINE_PROGRESS must survive the `custom` branch, which must
-        # NOT apply that filter: the frame arrives under the non-empty child
-        # namespace `('reporter:<uuid>',)` and a namespace filter here drops
-        # every reporter progress frame silently, with no error at all.
-        pauses = [event for event in events if isinstance(event, PauseFrame)]
-        assert len(pauses) == 1
-        assert pauses[0].outline == ["Section one"]
-        assert OUTLINE_PROGRESS in events
-
-
-@pytest.mark.anyio
-async def test_astream_answer_forwards_unstreamed_supervisor_chat_as_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """When the supervisor emits an unstreamed chat AIMessage without prior token chunks,
-    _astream_answer must forward the completed message as a token while skipping footer notices.
-    """
-    # Arrange
-    from langchain_core.messages import AIMessage
-
-    expected_token = "Good morning! I am GeopoliticAI's supervisor assistant."
-    footer_text = f"{FOOTER_PREFIX}**What next?**\n- Ask a follow-up (1 research turn)"
+    expected = "Good morning! I am PoliticalAgent."
 
     class _FakeUnstreamedGraph:
         async def astream(self, *args: Any, **kwargs: Any) -> Any:
             yield (
                 (),
                 "messages",
-                (
-                    AIMessage(content=expected_token),
-                    {"langgraph_node": "supervisor"},
-                ),
-            )
-            yield (
-                (),
-                "messages",
-                (
-                    AIMessage(content=footer_text),
-                    {"langgraph_node": "supervisor"},
-                ),
+                (AIMessage(content=expected), {"langgraph_node": "model"}),
             )
 
     state = build_initial_orchestrator_state("Hello!")
@@ -1015,25 +374,26 @@ async def test_astream_answer_forwards_unstreamed_supervisor_chat_as_token(
     ]
 
     # Assert
-    tokens = [event.content for event in events if isinstance(event, TokenFrame)]
-    assert tokens == [expected_token]
+    assert events == [TokenFrame(content=expected)]
 
 
 @pytest.mark.anyio
-async def test_astream_answer_does_not_repeat_a_streamed_supervisor_answer(
+async def test_astream_answer_does_not_repeat_a_streamed_orchestrator_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Chunks then the completed message from `supervisor` must reach the browser once."""
+    """Chunks then the completed message from `orchestrator` must reach the browser once."""
     # Arrange
-    from langchain_core.messages import AIMessage, AIMessageChunk
 
-    metadata = {"langgraph_node": "supervisor"}
+    metadata = {"langgraph_node": "model"}
 
     class _FakeStreamingGraph:
         async def astream(self, *args: Any, **kwargs: Any) -> Any:
-            yield ((), "messages", (AIMessageChunk(content="Good "), metadata))
-            yield ((), "messages", (AIMessageChunk(content="morning."), metadata))
-            yield ((), "messages", (AIMessage(content="Good morning."), metadata))
+            for message in (
+                AIMessageChunk(content="Good ", id="a"),
+                AIMessageChunk(content="morning.", id="a"),
+                AIMessage(content="Good morning.", id="a"),
+            ):
+                yield ((), "messages", (message, metadata))
 
     # Act
     events = [
@@ -1127,16 +487,12 @@ async def test_another_users_thread_is_403_and_the_graph_is_never_invoked(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    "turn", [{"query": "x"}, {"resume": "approve"}], ids=["query", "resume"]
-)
 async def test_an_old_turn_is_refused_before_work_starts(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
     quota: RecordingQuota,
-    turn: dict[str, str],
 ) -> None:
-    """An owned thread created before the UTC cutoff cannot start a query or resume."""
+    """An owned thread created before the UTC cutoff cannot start a turn."""
     # Arrange
     cutoff = datetime(2026, 12, 11, 17, 30, tzinfo=UTC)
     app.state.thread_write_cutoff = cutoff
@@ -1149,12 +505,10 @@ async def test_an_old_turn_is_refused_before_work_starts(
 
     monkeypatch.setattr(stream, "find_owned_thread_created_at", find_created_at)
     monkeypatch.setattr(stream, "_astream_answer", boom)
-    monkeypatch.setattr(stream, "_pending_pause", boom)
-    monkeypatch.setattr(stream, "build_orchestrator_context", boom)
 
     # Act
     response = await client.post(
-        "/api/run_pipeline/stream", json={**turn, "thread_id": "t-old"}
+        "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-old"}
     )
 
     # Assert
@@ -1166,11 +520,8 @@ async def test_an_old_turn_is_refused_before_work_starts(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    "turn", [{"query": "x"}, {"resume": "approve"}], ids=["query", "resume"]
-)
 async def test_a_foreign_thread_does_not_reveal_its_cutoff_status(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, turn: dict[str, str]
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Even with the cutoff enabled, the response exposes no foreign thread age."""
     # Arrange
@@ -1187,7 +538,7 @@ async def test_a_foreign_thread_does_not_reveal_its_cutoff_status(
 
     # Act
     response = await client.post(
-        "/api/run_pipeline/stream", json={**turn, "thread_id": "t-foreign"}
+        "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-foreign"}
     )
 
     # Assert
@@ -1217,7 +568,7 @@ async def test_a_thread_at_or_after_the_cutoff_can_run(
         return created_at
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         yield TokenFrame(content="allowed")
 
@@ -1235,74 +586,6 @@ async def test_a_thread_at_or_after_the_cutoff_can_run(
 
 
 @pytest.mark.anyio
-async def test_a_resume_never_upserts_and_never_mints_a_thread(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A resume verifies ownership only; a fresh thread it can never create.
-
-    Upserting on the resume path minted a blank-titled `chat_threads` row for
-    every stale or hand-crafted resume before the pending-report read raised
-    the 409 — a ghost conversation the sidebar would keep forever.
-    """
-
-    # Arrange
-    # Arrange
-    async def boom(*args: Any, **kwargs: Any) -> bool:
-        raise AssertionError("a resume must not create a thread")
-        return True
-
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        yield TokenFrame(content="answer")
-
-    monkeypatch.setattr(stream, "claim_thread", boom)
-    monkeypatch.setattr(stream, "_pending_pause", _pending_pause_async)
-
-    async def approve(text: str, pause: OutlinePause) -> ResumeIntent:
-        return ResumeIntent(action="approve", instruction="")
-
-    monkeypatch.setattr(stream, "classify_resume_intent", approve)
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"resume": "go ahead", "thread_id": "t-1"}
-        )
-
-    # Assert
-    assert response.status_code == 200
-    assert _events(response.text)[-1]["type"] == "result"
-
-
-@pytest.mark.anyio
-async def test_a_resume_of_an_unknown_thread_is_403_without_upserting(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No upsert means an unknown thread cannot be created by a resume."""
-
-    # Arrange
-    # Arrange
-    async def boom(*args: Any, **kwargs: Any) -> bool:
-        raise AssertionError("a resume must not create a thread")
-        return True
-
-    async def no_thread(*args: Any, **kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(stream, "claim_thread", boom)
-    monkeypatch.setattr(stream, "find_owned_thread_created_at", no_thread)
-
-    # Act
-    response = await client.post(
-        "/api/run_pipeline/stream", json={"resume": "go ahead", "thread_id": "t-404"}
-    )
-
-    # Assert
-    assert response.status_code == 403
-
-
-@pytest.mark.anyio
 async def test_the_21st_research_turn_is_429_mid_stream(
     client: httpx.AsyncClient, quota: RecordingQuota
 ) -> None:
@@ -1315,9 +598,9 @@ async def test_the_21st_research_turn_is_429_mid_stream(
     quota.user_has_room = False
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination=None)
+        await context.charge("geopolitical")
         yield TokenFrame(content="never")
 
     # Act
@@ -1346,7 +629,7 @@ async def test_a_chat_routed_turn_proceeds_at_the_cap(
         return DAILY_RESEARCH_TURNS
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         yield TokenFrame(content="Hello.")
 
@@ -1375,9 +658,9 @@ async def test_a_turn_refused_by_the_site_ceiling_does_not_charge_the_user(
     quota.site_has_room = False
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination=None)
+        await context.charge("geopolitical")
         yield TokenFrame(content="never")
 
     # Act
@@ -1402,7 +685,7 @@ async def test_a_chat_routed_turn_does_not_increment_the_quota(
 
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         yield TokenFrame(content="Hello.")
 
@@ -1419,57 +702,6 @@ async def test_a_chat_routed_turn_does_not_increment_the_quota(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("destination", ["geopolitical", "report"])
-async def test_a_research_routed_turn_increments_exactly_once(
-    client: httpx.AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-    quota: RecordingQuota,
-    destination: str,
-) -> None:
-    """Counting rides the `classify` updates frame, once, in _generate.
-
-    This test fails against a `_generate` that never grew the `counted`
-    branch, which is the whole point: implementing only the _astream_answer
-    half ships an unlimited quota with a green suite.
-    """
-    # Arrange
-    from langchain_core.messages import AIMessageChunk
-
-    supervisor_update = {"supervisor": {"destination": destination}}
-    seen_inputs: list[Any] = []
-
-    class _FakeGraph:
-        async def astream(
-            self, graph_input: Any, config: Any, **kwargs: Any
-        ) -> AsyncIterator[tuple[Any, str, Any]]:
-            seen_inputs.append(graph_input)
-            # updates mode, empty namespace first — as langgraph delivers it
-            yield ("", "updates", supervisor_update)
-            # the answer arrives via messages mode as chunks
-            yield (
-                ("",),
-                "messages",
-                (AIMessageChunk(content="Answer."), {"langgraph_node": "supervisor"}),
-            )
-
-    monkeypatch.setattr(app.state, "graph", _FakeGraph())
-
-    # Act
-    response = await client.post(
-        "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-    )
-    # Assert
-    assert response.status_code == 200
-    events = _events(response.text)
-    assert events[-1]["type"] == "result"
-    # The site entry comes first: a turn the site refuses costs the user nothing.
-    assert quota.calls == [
-        ("site", DAILY_RESEARCH_TURNS_ALL_USERS, 1),
-        ("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, 1),
-    ]
-
-
-@pytest.mark.anyio
 async def test_a_turn_that_fails_after_routing_still_increments_once(
     client: httpx.AsyncClient, quota: RecordingQuota
 ) -> None:
@@ -1479,9 +711,9 @@ async def test_a_turn_that_fails_after_routing_still_increments_once(
 
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination=None)
+        await context.charge("geopolitical")
         raise NoSourcesError("down")
         yield TokenFrame(content="never")
 
@@ -1508,9 +740,9 @@ async def test_a_turn_at_the_cap_ends_with_a_429_error_frame(
     quota.user_has_room = False
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination=None)
+        await context.charge("geopolitical")
         yield TokenFrame(content="free answer")
 
     # Act
@@ -1539,9 +771,9 @@ async def test_a_client_that_disconnects_mid_stream_is_still_counted(
 
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination=None)
+        await context.charge("geopolitical")
         yield TokenFrame(content="partial answer")
         # (in production the run continues long past the first token)
 
@@ -1577,9 +809,9 @@ async def test_a_cancelled_response_is_still_counted(
     past_the_count = asyncio.Event()
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination=None)
+        await context.charge("geopolitical")
         yield TokenFrame(content="partial answer")
         past_the_count.set()
         await asyncio.Event().wait()  # never set: the run hangs until cancelled
@@ -1603,52 +835,6 @@ async def test_a_cancelled_response_is_still_counted(
     # Assert
     assert quota.charged() == [("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, 1)]
     assert quota.refunds() == []
-
-
-@pytest.mark.anyio
-async def test_a_resume_run_counts_nothing_new(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, quota: RecordingQuota
-) -> None:
-    """One report is one count, taken when it was requested: classify does not
-    re-run on a resume, so approving a pending outline is free."""
-
-    # Arrange
-    # Arrange
-    async def pending(graph: Any, thread_id: str) -> OutlinePause | None:
-        return OutlinePause.model_validate(
-            {
-                "outline": ["Section one"],
-                "notice": "",
-                "revisions_used": 0,
-                "revisions_allowed": 3,
-            }
-        )
-
-    async def intent(text: str, pause: OutlinePause) -> ResumeIntent:
-        return ResumeIntent(action="approve", instruction="")
-
-    monkeypatch.setattr(stream, "_pending_pause", pending)
-    monkeypatch.setattr(stream, "classify_resume_intent", intent)
-
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        # A resumed report run: the reporter continues from the interrupt; no
-        # `classify` update frame ever arrives in this run.
-        yield PauseFrame(
-            outline=["Section one"], notice="", revisions_used=0, revisions_allowed=3
-        )
-        yield TokenFrame(content="The report.")
-
-    # Act
-    with patch("api.stream._astream_answer", turn):
-        response = await client.post(
-            "/api/run_pipeline/stream", json={"resume": "go ahead", "thread_id": "t-1"}
-        )
-    # Assert
-    assert response.status_code == 200
-    assert _events(response.text)[-1]["type"] == "result"
-    assert quota.calls == []
 
 
 @pytest.mark.anyio
@@ -1701,9 +887,9 @@ async def test_a_geopolitical_turn_still_spends_one(
 ) -> None:
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination="geopolitical")
+        await context.charge("geopolitical")
         yield TokenFrame(content="never")
 
     # Act
@@ -1735,9 +921,9 @@ async def test_a_geopolitical_turn_skips_the_headroom_read(
     monkeypatch.setattr(quota_module, "quota_used", read)
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination="geopolitical")
+        await context.charge("geopolitical")
         yield TokenFrame(content="never")
 
     # Act
@@ -1753,83 +939,10 @@ async def test_a_geopolitical_turn_skips_the_headroom_read(
 
 
 @pytest.mark.anyio
-async def test_a_forecast_reaches_the_browser_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The real graph: the forecast arrives as one `notice`, never a token,
-    and the counted event carries the destination."""
-
-    # Arrange
-    import importlib
-
-    from langchain_core.messages import AIMessage
-
-    supervisor_module = importlib.import_module("agents.orchestrator.nodes.supervisor")
-    forecast_tool_module = importlib.import_module(
-        "agents.orchestrator.tools.deep_forecaster"
-    )
-    graph_module = importlib.import_module("agents.orchestrator.graph")
-
-    FORECAST_ANSWER = "Forecast answer [a](https://reuters.com/x)."
-
-    async def fake_forecast(query: str, store: Any = None) -> str:
-        return FORECAST_ANSWER
-
-    supervisor_fake = ScriptedChatModel(
-        [
-            AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "name": "run_deep_forecaster",
-                        "args": {"question": "q", "asked_with": "forecast"},
-                        "id": "call-forecast",
-                    }
-                ],
-            )
-        ]
-    )
-    footer_fake = ScriptedChatModel([AIMessage("1. Next steps")])
-    monkeypatch.setattr(
-        supervisor_module, "_build_supervisor_client", lambda: supervisor_fake
-    )
-    monkeypatch.setattr(supervisor_module, "_build_footer_client", lambda: footer_fake)
-    monkeypatch.setattr(forecast_tool_module, "forecast", fake_forecast)
-    graph = graph_module.build_graph()
-
-    # Act
-    events = [
-        event
-        async for event in stream._astream_answer(
-            graph, build_initial_orchestrator_state("q"), "t-1"
-        )
-    ]
-    # Assert
-    assert stream._Counted(destination="forecast") in events
-    assert [event.text for event in events if isinstance(event, NoticeEvent)] == [
-        FORECAST_ANSWER,
-        "\n\n---\n1. Next steps",
-    ]
-    assert [event for event in events if isinstance(event, TokenFrame)] == []
-
-
-@pytest.mark.anyio
-async def test_no_forecaster_node_is_an_answer_node() -> None:
-    # Arrange
-    from agents.deep_forecaster.graph import build_graph
-
-    # Assert
-    forecaster_nodes = (
-        set(build_graph().get_graph().nodes) - {"__start__", "__end__"}
-    ) | {"deep_forecaster"}
-    assert forecaster_nodes & stream.ANSWER_NODES == set()
-
-
-@pytest.mark.anyio
 async def test_stream_endpoint_binds_the_trace_user(client: httpx.AsyncClient) -> None:
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         yield TokenFrame(content="answer")
 
@@ -1949,23 +1062,14 @@ async def test_an_empty_answer_gives_the_units_back(
     [
         [TokenFrame(content="The answer.")],
         [TokenFrame(content="x" * (config.MAX_ANSWER_CHARS + 1))],
-        [
-            PauseFrame(
-                outline=["Section one"],
-                notice="",
-                revisions_used=0,
-                revisions_allowed=3,
-            )
-        ],
     ],
-    ids=["answer", "truncated", "pause"],
+    ids=["answer", "truncated"],
 )
 async def test_an_answered_turn_keeps_its_charge(
     client: httpx.AsyncClient, quota: RecordingQuota, events: list[stream.StreamEvent]
 ) -> None:
-    """Only an error frame gives units back: a turn that delivered something —
-    a full answer, a long clipped-answer, or a pause the browser has the
-    outline for — keeps its charge."""
+    """Only an error frame gives units back: a turn that delivered something, a
+    full answer or a long clipped one, keeps its charge."""
 
     # Arrange
     turn = _turn_stream(None, *events)
@@ -1991,7 +1095,7 @@ async def test_a_failed_free_turn_refunds_nothing(
 
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
         raise NoSourcesError("down")
         yield TokenFrame(content="never")
@@ -2230,78 +1334,140 @@ async def test_the_cap_resets_on_the_next_day(
     )
 
 
-DOCUMENT_CONTEXT = OrchestratorContext(filename="terms.txt")
-
-
 @pytest.mark.anyio
-async def test_the_stream_gives_the_graph_the_threads_document_context(
+async def test_text_streamed_before_a_tool_call_is_taken_back(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The graph only learns about the upload through the context the stream builds for the turn."""
+    """A streaming model may write first and call a tool after; the browser has
+    that text already, so it is told to drop it."""
     # Arrange
-    seen: list[Any] = []
+    metadata = {"langgraph_node": "model"}
+    tool_call = tool_call_chunk(name="expert", args="{}", id="c", index=0)
 
-    async def context_for_thread(*args: Any, **kwargs: Any) -> OrchestratorContext:
-        return DOCUMENT_CONTEXT
+    class _AnnouncingGraph:
+        async def astream(self, *args: Any, **kwargs: Any) -> Any:
+            for message in (
+                AIMessageChunk(content="Let me look. ", id="a"),
+                AIMessageChunk(content="", tool_call_chunks=[tool_call], id="a"),
+                AIMessageChunk(content="More.", id="a"),
+                AIMessageChunk(content="The answer.", id="b"),
+            ):
+                yield ((), "messages", (message, metadata))
 
-    async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
-    ) -> AsyncIterator[stream.StreamEvent]:
-        seen.append(context)
-        yield TokenFrame(content="answer")
-
-    monkeypatch.setattr(stream, "build_orchestrator_context", context_for_thread)
+    monkeypatch.setattr(app.state, "graph", _AnnouncingGraph())
 
     # Act
-    with patch("api.stream._astream_answer", turn):
-        await client.post(
-            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
-        )
+    response = await client.post(
+        "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
+    )
 
     # Assert
-    assert seen == [DOCUMENT_CONTEXT]
+    events = _events(response.text)
+    assert [e.get("content", e["type"]) for e in events[1:]] == [
+        "progress",
+        "Let me look. ",
+        "reset",
+        "progress",
+        "The answer.",
+        "result",
+    ]
+    assert events[-1]["output"] == "The answer."
 
 
 @pytest.mark.anyio
-async def test_astream_passes_the_context_to_the_graph() -> None:
-    """`_astream_answer` must hand the context to `graph.astream`, or every thread runs as research."""
+async def test_text_taken_back_does_not_count_against_the_answers_cap(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Counted, a long announcement would leave the real answer cut short."""
     # Arrange
-    received: dict[str, Any] = {}
+    metadata = {"langgraph_node": "model"}
+    tool_call = tool_call_chunk(name="expert", args="{}", id="c", index=0)
+    announcement = "x" * (config.MAX_ANSWER_CHARS - 1)
 
-    class _FakeGraph:
+    class _TalkativeGraph:
         async def astream(self, *args: Any, **kwargs: Any) -> Any:
-            received.update(kwargs)
-            return
-            yield
+            for message in (
+                AIMessageChunk(content=announcement, id="a"),
+                AIMessageChunk(content="", tool_call_chunks=[tool_call], id="a"),
+                AIMessageChunk(content="The answer.", id="b"),
+            ):
+                yield ((), "messages", (message, metadata))
+
+    monkeypatch.setattr(app.state, "graph", _TalkativeGraph())
 
     # Act
-    [
-        event
-        async for event in stream._astream_answer(
-            _FakeGraph(),
-            build_initial_orchestrator_state("q"),
-            "t-1",
-            context=DOCUMENT_CONTEXT,
-        )
+    response = await client.post(
+        "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
+    )
+
+    # Assert
+    assert _events(response.text)[-1] == {
+        "type": "result",
+        "output": "The answer.",
+        "truncated": False,
+    }
+
+
+@pytest.mark.anyio
+async def test_a_specialists_text_below_the_root_is_not_the_answer() -> None:
+    """A tool's own agent also has a `model` node."""
+
+    # Arrange
+    class _NestedGraph:
+        async def astream(self, *args: Any, **kwargs: Any) -> Any:
+            yield (
+                ("tools:1",),
+                "messages",
+                (AIMessage(content="Draft."), {"langgraph_node": "model"}),
+            )
+
+    state = build_initial_orchestrator_state("q")
+
+    # Act
+    events = [
+        event async for event in stream._astream_answer(_NestedGraph(), state, "t-1")
     ]
 
     # Assert
-    assert received["context"] is DOCUMENT_CONTEXT
+    assert events == []
+
+
+async def _wait_forever() -> AsyncIterator[stream.StreamEvent]:
+    """A turn stuck on a provider that never answers."""
+    await asyncio.Event().wait()
+    yield TokenFrame(content="unreachable")
+
+
+async def _report_forever() -> AsyncIterator[stream.StreamEvent]:
+    """A turn that keeps reporting progress and never finishes."""
+    while True:
+        await asyncio.sleep(0)
+        yield ProgressFrame(node="n", label="Still working...")
 
 
 @pytest.mark.anyio
-async def test_a_failed_document_turn_gives_the_unit_back(
-    client: httpx.AsyncClient, quota: RecordingQuota
+@pytest.mark.parametrize(
+    "endless", [_wait_forever, _report_forever], ids=["silent", "still reporting"]
+)
+async def test_a_turn_past_its_time_limit_ends_in_an_error_and_the_refund(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    quota: RecordingQuota,
+    endless: Callable[[], AsyncIterator[stream.StreamEvent]],
 ) -> None:
-    """A document turn that errors is refunded like any other failed turn."""
+    """If the browser gives up first, the server sees a disconnect, which
+    refunds nothing: the user would pay for an answer they never got."""
 
     # Arrange
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: OrchestratorContext
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination="document")
-        raise LLMInvocationError("down")
-        yield TokenFrame(content="never")
+        assert context.charge is not None
+        await context.charge("forecast")
+        async for event in endless():
+            yield event
+
+    monkeypatch.setattr(stream, "TURN_SECONDS", 0.05)
 
     # Act
     with patch("api.stream._astream_answer", turn):
@@ -2310,35 +1476,46 @@ async def test_a_failed_document_turn_gives_the_unit_back(
         )
 
     # Assert
-    assert _events(response.text)[-1]["type"] == "error"
-    assert quota.charged() == [("user", 1, CHARGE_DAY, DAILY_RESEARCH_TURNS, 1)]
-    assert quota.refunds() == [("refund", 1, CHARGE_DAY, 1)]
+    assert _events(response.text)[-1] == {
+        "type": "error",
+        "status": ResearchLimitError.status,
+        "message": "This answer took too long and was stopped. Please try again.",
+    }
+    assert quota.refunds() == [("refund", 1, CHARGE_DAY, FORECAST_TURN_COST)]
 
 
 @pytest.mark.anyio
-async def test_a_report_resume_in_a_document_thread_is_refused(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, quota: RecordingQuota
+async def test_a_timeout_inside_the_turn_is_not_reported_as_the_turns_limit(
+    client: httpx.AsyncClient,
 ) -> None:
-    """A report paused before the upload would resume through `tools` and write a web-sourced
-    report inside a document thread."""
+    """A dependency's own timeout is a failure to look into, not a slow answer."""
 
     # Arrange
-    async def context_for_thread(*args: Any, **kwargs: Any) -> OrchestratorContext:
-        return DOCUMENT_CONTEXT
-
-    async def boom(*args: Any, **kwargs: Any) -> NoReturn:
-        raise AssertionError("the graph must not run")
-
-    monkeypatch.setattr(stream, "build_orchestrator_context", context_for_thread)
-    monkeypatch.setattr(stream, "_astream_answer", boom)
+    async def turn(
+        graph: Any, graph_input: Any, thread_id: str, context: Any
+    ) -> AsyncIterator[stream.StreamEvent]:
+        raise TimeoutError
+        yield TokenFrame(content="unreachable")
 
     # Act
-    response = await client.post(
-        "/api/run_pipeline/stream", json={"resume": "go ahead", "thread_id": "t-1"}
-    )
+    with patch("api.stream._astream_answer", turn):
+        response = await client.post(
+            "/api/run_pipeline/stream", json={"query": "x", "thread_id": "t-1"}
+        )
 
     # Assert
-    last = _events(response.text)[-1]
-    assert last["type"] == "error"
-    assert last["status"] == 409
-    assert quota.charged() == []
+    assert _events(response.text)[-1]["status"] == 500
+
+
+def test_the_server_ends_a_turn_before_the_browser_gives_up() -> None:
+    """The two limits live in two languages, and only this order refunds a slow turn."""
+    # Arrange
+    source = SSE_CLIENT.read_text(encoding="utf-8")
+    limit = re.search(r"STREAM_TIMEOUT_MS = (\d+) \* 60 \* 1000;", source)
+    assert limit is not None
+
+    # Act
+    browser_seconds = int(limit.group(1)) * 60
+
+    # Assert
+    assert stream.TURN_SECONDS < browser_seconds

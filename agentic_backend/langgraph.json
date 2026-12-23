@@ -2,9 +2,7 @@
   "$schema": "https://langgra.ph/schema.json",
   "dependencies": ["."],
   "graphs": {
-    "expert": "./src/agents/expert/graph.py:graph",
-    "orchestrator": "./src/agents/orchestrator/graph.py:graph",
-    "reporter": "./src/agents/reporter/graph.py:graph"
+    "orchestrator": "./src/agents/orchestrator/agent.py:graph"
   },
   "env": "../.env",
   "image_distro": "wolfi"

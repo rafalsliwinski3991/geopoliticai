@@ -23,7 +23,7 @@ from agents.orchestrator import (
     build_graph,
 )
 from agents.orchestrator import graph as _default_graph
-from api import documents, routes, stream
+from api import routes, stream
 from shared.config import (
     init_environment,
     read_thread_write_cutoff,
@@ -34,8 +34,9 @@ from shared.tracing import init_tracing
 
 logger = logging.getLogger(__name__)
 
-# Explicit msgpack allow-list (POLI-16): the expert subgraph checkpoints
-# `models.Source`; every other custom type is refused rather than rebuilt.
+# Explicit msgpack allow-list (POLI-16): `OrchestratorState` checkpoints
+# `models.Source` in `news_pages` and `forecaster_pages`; every other custom
+# type is refused rather than rebuilt.
 # LangChain messages and primitives are always allowed.
 CHECKPOINT_SERDE = JsonPlusSerializer(allowed_msgpack_modules=[("models", "Source")])
 
@@ -208,7 +209,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -221,4 +222,3 @@ async def answer_pipeline_error(_request: Request, exc: PipelineError) -> JSONRe
 
 app.include_router(routes.router)
 app.include_router(stream.router)
-app.include_router(documents.router)

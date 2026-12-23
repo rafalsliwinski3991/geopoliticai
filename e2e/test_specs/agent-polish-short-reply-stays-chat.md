@@ -11,6 +11,6 @@
 ## Expected results
 - Both answers are not empty, contain no link, and show no error bubble.
 - The second answer is a new article and contains at least one Polish letter (ą, ć, ę, ł, ń, ó, ś, ź or ż), so it is not in English.
-- Neither answer contains "What next?", and no research progress list stays visible.
-- The streamed progress never includes "Searching and reading sources...".
+- No research progress list stays visible.
+- No streamed progress label starts with "Searching", so nothing was researched.
 - The meter shows the same number used as in step 1.

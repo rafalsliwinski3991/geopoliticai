@@ -1,19 +1,8 @@
 export type ServerEvent =
   | { type: "progress"; node: string; label: string }
   | { type: "token"; content: string }
-  | {
-      type: "pause";
-      outline: string[];
-      notice?: string;
-      revisions_used?: number;
-      revisions_allowed?: number;
-    }
-  | {
-      type: "result";
-      output: string;
-      kind: "answer" | "report";
-      truncated: boolean;
-    }
+  | { type: "reset" }
+  | { type: "result"; output: string; truncated: boolean }
   | { type: "error"; status?: number; message?: string };
 
 export class HttpError extends Error {
@@ -25,18 +14,20 @@ export class HttpError extends Error {
   }
 }
 
-// A forecast may run 14 minutes (brainstorm 2026Sep30 Q14), and the browser
-// cannot know a turn's route before it asks, so every turn gets 15. nginx's
-// 600s `proxy_read_timeout` is the silence allowed between two frames, not a
-// total, and every long path emits progress well inside it. The 15-minute
-// access token is checked once at request start, so a stream may outlive it —
-// which is why header auth works here at all and why EventSource, which
-// cannot send a header, must never be used (brainstorm §4.3).
-const STREAM_TIMEOUT_MS = 15 * 60 * 1000;
+// A turn researches and may then forecast for 14 minutes, and the browser
+// cannot know a turn's route before it asks, so every turn gets 20. The API
+// ends a turn a minute earlier (`TURN_SECONDS` in `api/stream.py`), because its
+// error refunds the turn and this abort does not. nginx's 600s
+// `proxy_read_timeout` is the silence allowed between two frames, not a total,
+// and every long path emits progress well inside it. The 15-minute access token
+// is checked once at request start, so a stream may outlive it — which is why
+// header auth works here at all and why EventSource, which cannot send a
+// header, must never be used (brainstorm §4.3).
+const STREAM_TIMEOUT_MS = 20 * 60 * 1000;
 const SSE_PREFIX = "data: ";
 
 export async function* streamTurn(
-  body: { query: string; thread_id: string } | { resume: string; thread_id: string },
+  body: { query: string; thread_id: string },
   token: string,
 ): AsyncGenerator<ServerEvent> {
   const controller = new AbortController();

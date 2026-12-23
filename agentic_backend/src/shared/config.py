@@ -19,17 +19,15 @@ logger = logging.getLogger(__name__)
 # survive the clip (review thread, #143).
 MAX_ANSWER_CHARS = 50_000
 
-# What the supervisor's post-tool message starts with. The footer reaches the
-# browser as a notice, so the delivery layer, the thread rebuild and the
-# reporter's transcript all recognise it by this prefix and skip the copy.
+# How the footer starts that conversations from before the cutover stored as a
+# message of its own. The thread rebuild joins it to the answer above it.
 FOOTER_PREFIX = "\n\n---\n"
 THREAD_WRITE_CUTOFF = "THREAD_WRITE_CUTOFF"
 
 REQUIRED_ENV_VARS = (
-    "OPENAI_API_KEY",
     "BRAVE_SEARCH_KEY",
     "JWT_SIGNING_KEY",
-    # All seven forecast council seats use OpenRouter.
+    # Every model call goes through OpenRouter.
     "OPENROUTER_API_KEY",
 )
 # Checked at startup, never at import: `langgraph dev` and the unit suite run
@@ -43,10 +41,6 @@ REQUIRED_ENV_VARS = (
 # UTC day), spent by INCREMENT_SITE_QUOTA just before the caller's own count.
 DAILY_RESEARCH_TURNS = 50
 DAILY_RESEARCH_TURNS_ALL_USERS = 2500
-MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
-MAX_DOCUMENT_PAGES = 500
-MAX_DOCUMENT_CHUNKS = 1_500
-MAX_DOCUMENTS_PER_USER = 5
 # A forecast (agents/deep_forecaster/) spends this many of a user's daily units:
 # research over the forecasters' sites, a 7-member council voting twice, and up to 14 minutes
 # of wall time (brainstorm 2026Sep30 Q22, Q25). Follow-ups are ordinary turns.
@@ -62,7 +56,8 @@ LOG_FORMAT = (
     "[thread=%(thread_id)s user=%(user_id)s] %(message)s"
 )
 LOG_UNBOUND = "-"
-# Set once per request in api/stream.py; read by LogContextFilter on every record.
+# Set once per request in api/stream.py; read by LogContextFilter on every record,
+# and by the model builders as the conversation's `session_id`.
 LOG_THREAD_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "log_thread_id", default=None
 )
@@ -80,23 +75,17 @@ _REPO_ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
 
 @dataclass(frozen=True)
 class LLMSettings:
-    """Hardcoded model/timeout/token knobs for one OpenAI call site.
+    """Hardcoded model/timeout/token knobs for one model call site.
 
-    A shared default lives here as `DEFAULT_LLM_SETTINGS`. An agent that
-    wants different values for a specific node (a different model, a longer
-    timeout) builds its own `LLMSettings(...)` in its own `config.py` and
-    passes it through instead.
+    Each agent builds its own in its `config.py`.
     """
 
-    model: str = "gpt-4o-mini"
+    model: str = "openai/gpt-6-luna"
     temperature: float | None = 0.0
     timeout_seconds: float = 60.0
     max_output_tokens: int = 16_384
     # None leaves reasoning effort at the provider's default.
     reasoning_effort: str | None = None
-
-
-DEFAULT_LLM_SETTINGS = LLMSettings()
 
 
 def get_trace_endpoint() -> str | None:

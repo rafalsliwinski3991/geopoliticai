@@ -1,53 +1,45 @@
 # geopoliticai
 
 An English- and Polish-language geopolitical research assistant built on LangGraph, live at
-[politicalagent.eu](https://politicalagent.eu). Its sourced answers (expert
-and forecast) read only pages it fetched from fixed lists: named
-publications and institutes, or, for a forecast, written sources from twelve
-forecasters' own sites.
+[politicalagent.eu](https://politicalagent.eu). Its sourced answers read only pages it fetched
+from two fixed lists: named publications and institutes for news, and written sources from twelve
+forecasters' own sites for forecasts.
 
 ## What it is
 
-The API runs an orchestrator that routes each turn to one of five branches:
+The API runs one orchestrator agent with three tools. The orchestrator picks them, writes every final
+answer, and streams it:
 
 ```text
-START -> supervisor -> END                     (a chat answer)
-                    \-> tools -> supervisor -> END (run_expert, run_deep_forecaster)
-                    \-> tools -> END               (run_reporter, run_document)
+START -> orchestrator -> END                               (small talk, or reworking an answer)
+orchestrator -> web_researcher -> orchestrator             (reads pages from one source list)
+orchestrator -> expert | deep_forecaster -> orchestrator   (writes from the pages that were read)
+orchestrator -> END
 ```
 
-Geopolitical turns are delegated to the nested expert. Other turns are answered
-by the supervisor itself, without source citations.
-An explicit request for depth goes to the expert, with the same sourced
-research at the level of detail requested. It costs one research turn. An
-explicit request for a forecast goes to the deep forecaster, a fixed workflow that reads
-twelve forecasters' own writing and has a council of seven models from
-different vendors vote through OpenRouter on dated claims in two Delphi rounds. Report requests
-pause at an outline the user approves, revises, or cancels by typing a reply;
-the static frontend distinguishes the finished report, giving it Download .md
-and Copy actions.
+- `web_researcher` is an agent with `search` and `read` tools. A run on the news list makes at most
+  4 searches and reads at most 16 pages. A run on the forecasters' list makes at most 10 searches
+  and reads at most 40 pages. It reads HTML with trafilatura and PDFs with pypdf, stores the whole
+  pages in the conversation, and returns short findings.
+- `expert` is a model call without tools that writes a cited answer from the stored news pages.
+- `deep_forecaster` is a fixed workflow over the stored forecaster pages, in which a council of
+  seven models from different vendors votes on dated claims in two Delphi rounds.
 
-The expert remains separately available in LangGraph Studio and is a two-node
-graph:
+The conversation keeps only the latest pages per list, so a follow-up can reuse them and a new
+search replaces them. News research costs one research turn and forecaster research costs 20; a
+question that needs both costs 21. When a follow-up reuses stored pages, the `expert` charges one
+turn and the `deep_forecaster` charges 20. Small talk is free. A turn that cannot read a single
+page, or that ends without the research it needed, is an error and never an unsourced answer.
 
-```text
-START -> search_and_fetch -> answer -> END
-```
+Every model call goes through OpenRouter. Each conversation sends its thread id as `session_id`,
+which keeps it on one provider so repeated prompt prefixes are cached.
 
-`search_and_fetch` runs three batched Brave queries restricted to a curated set
-of domains, fetches up to ten of those pages, and reads them with
-trafilatura (HTML) or pypdf (PDF). `answer` sends the retrieved text to one streamed plain-text OpenAI
-call. Search, extraction, and model failures are surfaced to the client; the
-expert has no degraded or fabricated fallback.
+Conversation threads are persisted by a required Postgres LangGraph checkpointer. The API request
+body is `{query, thread_id}`, with the query normalized and capped at 2,000 characters. The
+frontend keeps the thread id in `localStorage` across reloads and its **New chat** control mints a
+new thread.
 
-Conversation threads are persisted by a required Postgres LangGraph
-checkpointer. The API request body is exactly one of `{query, thread_id}` or
-`{resume, thread_id}`, where the resume carries the reply to a paused outline;
-both fields are normalized and capped at 2,000 characters. The frontend keeps
-the thread id in `localStorage` across reloads and its **New chat** control
-mints a new thread.
-
-The API requires `OPENAI_API_KEY`, `BRAVE_SEARCH_KEY`, `OPENROUTER_API_KEY`, `DATABASE_URL`, and `JWT_SIGNING_KEY`.
+The API requires `BRAVE_SEARCH_KEY`, `OPENROUTER_API_KEY`, `DATABASE_URL`, and `JWT_SIGNING_KEY`.
 Compose derives `DATABASE_URL` from `POSTGRES_PASSWORD`, gives Postgres a
 `pg_isready` healthcheck, and starts the backend only after Postgres is healthy.
 The app declares `psycopg[binary]` directly for the checkpointer; no system
@@ -68,10 +60,9 @@ the API contract, and the static English frontend; `agentic_backend/src/` is the
 import root. The FastAPI app exposes `GET /api/health`,
 `POST /api/run_pipeline/stream`, and the `/api/threads` read routes, with no
 synchronous pipeline route; it serves no HTML, and nginx serves the chat SPA
-at `/chat`. The streaming endpoint emits SSE `progress`, `token`, `pause`,
-`result`, and `error` events, with `result` carrying `kind` and `truncated`;
-a paused turn ends with `pause` and no `result` until the user's reply
-resumes it.
+at `/chat`. The streaming endpoint emits SSE `progress`, `token`, `reset`, `result`, and `error`
+events, with `result` carrying `truncated`, which makes the chat page say the answer was cut.
+`reset` takes back the text sent so far, because the model called a tool after writing it.
 
 A second service, `web_backend/`, hosts the Django identity service: accounts
 (allauth, email-only with mandatory verification), the admin, and the
@@ -81,50 +72,6 @@ host, `make migrate-web` runs its migrations (always first, before anything in
 admin user, and `make test-web-backend` runs its suite against the dev
 Postgres. The two services share the database and the root `.env` but never
 each other's code.
-
-## Code sandbox
-
-The `mcp-server` Compose service (source in `mcp_server/`) runs Python that a model writes. It is an
-MCP server (`/mcp`, plus `GET /health`) whose one tool, `run_python(code)`, executes the code in a
-fresh Python 3.12 process with numpy and pandas and returns what it printed; nothing is kept between
-calls. It runs one program at a time, with the time, memory, code-size, and output caps in `LIMITS`
-(`mcp_server/src/config.py`). Compose gives `agentic-backend` its address in `SANDBOX_MCP_URL`
-(set in `docker-compose.yml`, never in `.env`). `agentic-backend` does not wait for it, so a broken
-sandbox does not keep the site from starting; an unhealthy one still fails a deploy at `up --wait`.
-
-Every run is treated as hostile:
-
-- **Calls:** the server answers its own container, where the runs are, nothing but `GET /health`
-  (the healthcheck's request). A call from a loopback address or any other address of the container
-  gets a 403, so a run cannot start another run.
-- **Privileges:** the server runs as root holding only `SETUID`, `SETGID`, and `KILL`, with
-  `no-new-privileges`. Each run executes as the slot user `sandbox0`, which has no capabilities,
-  under resource limits, and every process of that user is killed when the run ends. `init: true`
-  reaps what is left.
-- **State:** no `.env`, no volume, a read-only root filesystem, a root-owned 0755 `/dev/shm`, and
-  sysctls that refuse System V IPC objects and message queues, which would outlive their run.
-- **Resources:** 384 MB of memory with no swap, one CPU, and 256 processes for the whole container.
-- **Network:** only `sandbox`, which it shares with `agentic-backend`. The network is `internal`
-  (no route out, and external DNS names do not resolve) with IPv6 off and
-  `gateway_mode_ipv4: isolated` (no host address on it), so a run cannot reach the internet, the
-  host, Phoenix, Postgres, or `web-backend`. `internal` alone is not enough: it keeps a host
-  address through which code reaches host services listening on `0.0.0.0`. Production needs
-  **Docker Engine 28.0 or newer** for the `isolated` mode.
-
-**Development only:** `docker-compose.override.yml` also attaches the service to `sandbox_host`, a
-non-internal network that holds nothing else, and publishes it on
-`127.0.0.1:${SANDBOX_PORT:-8100}`. A host run (an eval, `langgraph dev`) exports
-`SANDBOX_MCP_URL=http://127.0.0.1:8100/mcp` itself, with its own port if `SANDBOX_PORT` is set.
-
-Two risks are accepted:
-
-- A run can reach `agentic-backend:8000` on the `sandbox` network, where every `/api/*` route
-  except `GET /api/health` needs a bearer token (FastAPI's `/docs`, `/redoc`, and `/openapi.json`
-  are open there too).
-- In development and CI, `sandbox_host` lets a run reach the internet and anything on the host that
-  listens on all addresses, the dev web ports included, though not Phoenix or Postgres, which are
-  published on `127.0.0.1` only. That includes evals that read today's pages, whose text could
-  steer the code a model writes. Production has no `sandbox_host`.
 
 ## Deploy order (three migration systems share one database)
 
@@ -158,12 +105,12 @@ incidental:
    `agentic` and hides the real history)
 4. start `frontend`
 
-The deploy that first ships the document mode rebuilds and restarts the `postgres`
-container once, because the image now adds pgvector (`postgres/Dockerfile`). It is
-the same Alpine base, so the data directory is unchanged. `make migrate-agentic`
-then runs Alembic `0004` and `0005`, of which `0004` needs a role allowed to `CREATE EXTENSION vector`;
-Compose's `POSTGRES_USER` is the cluster superuser. Deploy at a quiet time: the
-old app containers see a brief database restart before the snapshot is taken.
+Alembic `0006` drops `agentic.document_chunks`, the table of the removed document mode. The
+deploy's snapshot, taken first, is the only copy. Alembic `0004` still creates the `vector`
+extension on a fresh database, so the role needs `CREATE EXTENSION vector` (Compose's
+`POSTGRES_USER` is the cluster superuser). The old `web-backend` still deletes from that table, so
+between `0006` and the final `up` deleting a conversation or an account fails and rolls back; it
+works again once the new `web-backend` runs.
 
 Do not add a migrate-on-start hook to the `web-backend` container: two
 replicas would race. Before the Basic Auth cutover (`users-auth/07`), run the
@@ -171,15 +118,12 @@ pre-launch purge with a `pg_dump` in hand: `purge_prelaunch_threads --dry-run`,
 read the count, then `--apply` — deleted checkpointer rows are recoverable only
 from that dump.
 
-**Operator-side spend caps (not code, and not optional):** configure hard
-spend caps in the OpenAI and Brave dashboards, a credit limit on the
-production OpenRouter key (it pays for the forecaster's seven council
-seats) before going live —
-they are the only control that still holds when the application-layer quota
-(`DAILY_RESEARCH_TURNS` and its site-wide ceiling) is wrong. Keep the
-OpenRouter balance positive: a negative balance returns 402, which would
-drop all seven council seats, which fails the forecast. Record the configured figures
-here next to the deploy order.
+**Operator-side spend caps (not code, and not optional):** configure a hard spend cap in the Brave
+dashboard and a credit limit on the production OpenRouter key, which pays for every model call,
+before going live. They are the only control that still holds when the application-layer quota
+(`DAILY_RESEARCH_TURNS` and its site-wide ceiling) is wrong. Keep the OpenRouter balance positive:
+a negative balance returns 402, which fails every turn. Record the configured figures here next to
+the deploy order.
 
 The chat SPA's build stage (`npm ci`) reaches a registry at deploy time, which
 today's `COPY index.html` build never did. A registry outage, a yanked
@@ -192,14 +136,10 @@ the registry, and `rollback.yml` restarts the last good one.**
 Deploys are manual: Actions → **Deploy** → Run workflow on `main`. The workflow runs
 every test job, pushes `ghcr.io/rafalsliwinski3991/geopoliticai-<service>:<sha>` and
 `:latest`, copies the compose files and `deploy/vps.py` into
-`/srv/geopoliticai/releases/<sha>/`, and runs `deploy/vps.py deploy`. That first checks
-the Docker **server** version and refuses to deploy, before it pulls, dumps, migrates, or
-stops anything, when the version is older than 28.0 (see "Code sandbox") or cannot be
-read; the running release keeps serving, and `rollback` and `discard` are not checked.
-Then: `pg_dump` to `/srv/backups/pre-<sha>-<UTC>.sql.gz`, Django `migrate` +
-`createcachetable`, Alembic, `up --wait`; then it curls
-`https://politicalagent.eu/api/health` and records the release (`releases.log`,
-`current`). The last five releases and their snapshots are kept.
+`/srv/geopoliticai/releases/<sha>/`, and runs `deploy/vps.py deploy`. That runs, in order,
+`pg_dump` to `/srv/backups/pre-<sha>-<UTC>.sql.gz`, Django `migrate` + `createcachetable`,
+Alembic, and `up --wait`; then it curls `https://politicalagent.eu/api/health` and records the
+release (`releases.log`, `current`). The last five releases and their snapshots are kept.
 
 ### Conversation workflow cutover
 
@@ -214,10 +154,8 @@ the gate off.
 Let the normal deploy take its snapshot. Before reopening writes, confirm the
 API startup log shows the recorded instant and the database clock is at or
 after it. With an authorized smoke account, verify that old history remains
-readable, old queries and report approvals are refused, and a new report can
-pause and resume. Threads created exactly at the boundary can run turns.
-Keep the same cutoff on restarts; do not resume reports cancelled during the
-cutover.
+readable and old queries are refused. Threads created exactly at the boundary
+can run turns. Keep the same cutoff on restarts.
 
 To roll back, use the dispatch-only rollback with the previous image and its
 matching database snapshot; post-snapshot writes can be lost. Clearing the
@@ -232,7 +170,7 @@ existing retention policy.
 
 ### One-time VPS bootstrap (manual, in this order)
 
-1. Install Docker Engine (28.0 or newer, see "Code sandbox") and the Compose plugin
+1. Install Docker Engine and the Compose plugin
    (https://docs.docker.com/engine/install/ubuntu/); the deploy script runs on
    the VPS's preinstalled `python3` — 3.9 or newer (the script uses
    `list[str]` annotations and `str.removesuffix`).
@@ -257,7 +195,7 @@ existing retention policy.
 7. Run the first deploy. Then switch renewals to the nginx webroot, with no downtime:
    `sudo certbot reconfigure --cert-name politicalagent.eu --webroot -w /var/www/certbot --deploy-hook "docker exec geopoliticai-frontend-1 nginx -s reload"`,
    and confirm with `sudo certbot renew --dry-run`.
-8. After the first deploy, open github.com → your profile → Packages and confirm the five
+8. After the first deploy, open github.com → your profile → Packages and confirm the four
    `geopoliticai-*` packages are **private** and linked to this repository.
 
 Phoenix is at `https://politicalagent.eu/phoenix/`, behind the same
@@ -352,7 +290,7 @@ In GitHub Actions, dispatch the `E2E` workflow by hand before a deploy; nothing 
 stack from the dispatched commit with a throwaway `.env` and a random test password, runs the suite, and
 uploads the `playwright-report` artifact (report, traces and screenshots, kept 14 days) even when red;
 download it from the run's page. It needs the `BRAVE_SEARCH_KEY` secret in the `dev` environment, next to
-the OpenAI and OpenRouter keys. It tests the dev configuration (`docker-compose.override.yml`), not
+the OpenRouter key. It tests the dev configuration (`docker-compose.override.yml`), not
 the release images, production nginx or production cookie settings.
 
 ### Evals
@@ -362,7 +300,7 @@ inputs written in advance, a few minutes), `live` (Brave and today's pages, up t
 or `all`. To run only some evals, fill `evals` with their names, comma-separated and without
 spaces (`expert_fixed,deep_forecaster_live`); it overrides `type`. It reports to the production Phoenix at
 `https://politicalagent.eu/phoenix/`; each run's datasets and experiments appear there, and each
-experiment's traces sit in that experiment's own project. Besides the OpenAI, OpenRouter and
+experiment's traces sit in that experiment's own project. Besides the OpenRouter and
 Brave keys it needs two secrets in the `dev` environment: `PHOENIX_COLLECTOR_ENDPOINT`
 (`https://politicalagent.eu/phoenix/v1/traces`) and `PHOENIX_CLIENT_HEADERS`, the `/phoenix/` Basic
 Auth login written as `Authorization=Basic%20<base64 of AUTH_USER:AUTH_PASSWORD>` (the `%20` is
@@ -373,24 +311,18 @@ after a deploy that carries nginx's 50 MB limit on `/phoenix/`: before that, lar
 with 413. Locally, run `make evals-fixed`, `make evals-live`, or `make evals` from `agentic_backend/`;
 it reads `PHOENIX_COLLECTOR_ENDPOINT` (and `PHOENIX_CLIENT_HEADERS`, for the VPS) from the root `.env`.
 
-The expert can calculate in the [code sandbox](#code-sandbox), so a local run of
-`expert_fixed` or `expert_live` (and any Make target that includes them) needs `mcp-server` running and
-`SANDBOX_MCP_URL` exported: from the root, `docker compose up -d --build --wait mcp-server`, then
-`export SANDBOX_MCP_URL=http://127.0.0.1:8100/mcp` (your own port if `SANDBOX_PORT` is set). A case
-that computes without it fails. The `Evals` workflow starts the service itself.
-
 ### Load tests
 
 `agentic_backend/loadtests/` load-tests the API over real HTTP with [Locust](https://locust.io), without
-spending anything: the FastAPI app, auth, the rate limit, the quota charge, the orchestrator and expert
-graphs, LangGraph streaming and checkpointing, and trafilatura's page extraction all run as in
-production, while the OpenAI models, Brave, the page fetches and the Django tables are faked in the
+spending anything: the FastAPI app, auth, the rate limit, the quota charge, the orchestrator, research and
+expert agents, LangGraph streaming and checkpointing, and trafilatura's page extraction all run as in
+production, while the models, Brave, the page fetches and the Django tables are faked in the
 server's process (`loadtests/fakes.py`), with an in-memory checkpointer. No key, database or Docker is
 needed.
 
 Each Locust user (`loadtests/locustfile.py`) owns one thread and repeats a round of four requests: a
-chat turn, a research turn (the expert: three Brave batches, ten pages fetched and extracted, a
-streamed answer, the footer), the sidebar list, and the thread's history. A round starts at most every
+chat turn, a research turn (the researcher searches and reads five pages, the expert writes from
+them, the orchestrator streams the answer), the sidebar list, and the thread's history. A round starts at most every
 10 s, which keeps a user under the per-user rate limit. A streamed turn counts as a success only when
 its stream ends in a `result` frame, and its time to the first answer token is a `TTFT` row of its own.
 
@@ -446,6 +378,20 @@ User actions after the `seo-blog` deploy:
 
 
 :)
+
+## Removed features
+
+The report writer (outline, approval, and written report), document mode (file upload and questions
+about the file), and the code sandbox with the expert's calculations were removed. The last version
+that has them is the tag `archive/pre-create-agent`. To read or restore one:
+
+```bash
+git fetch origin tag archive/pre-create-agent
+git checkout archive/pre-create-agent -- agentic_backend/src/agents/reporter   # for example
+```
+
+Restored code needs rewiring to the orchestrator's tools. Stored documents are not in the tag: they
+were in the table that Alembic `0006` drops.
 
 ## License
 

@@ -8,7 +8,7 @@ import trafilatura
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from agents.expert.consts.sources import EXPERT_SOURCES
+from agents.web_researcher.sources import NEWS_SOURCES
 from models import Candidate, Source, SourcePolicy
 from services import page_reader, web_search
 
@@ -20,7 +20,7 @@ _HTML = (
 
 PDF_HEADERS = {"content-type": "application/pdf"}
 PDF_POLICY = dataclasses.replace(
-    EXPERT_SOURCES, min_source_chars=1, max_source_chars=100_000
+    NEWS_SOURCES, min_source_chars=1, max_source_chars=100_000
 )
 PDF_CANDIDATE = Candidate("report", "https://bbc.com/report.pdf", "bbc.com")
 
@@ -62,7 +62,7 @@ async def test_fetch_failure_drops_source(monkeypatch: pytest.MonkeyPatch) -> No
         await page_reader._fetch_and_extract(
             httpx.AsyncClient(),
             Candidate("t", "https://bbc.com/x", "bbc.com"),
-            EXPERT_SOURCES,
+            NEWS_SOURCES,
         )
         is None
     )
@@ -109,7 +109,7 @@ async def test_mixed_extraction_failure_does_not_abort(
 
     monkeypatch.setattr(httpx.AsyncClient, "get", body_get)
     # Act
-    sources = await page_reader.fetch_sources(candidates, EXPERT_SOURCES)
+    sources = await page_reader.fetch_sources(candidates, NEWS_SOURCES)
     # Assert
     assert len(sources) == 1 and sources[0].url.endswith("good")
 
@@ -135,7 +135,7 @@ async def test_all_extraction_failures_return_empty(
     monkeypatch.setattr(page_reader, "_extract_page", extract)
     candidates = [Candidate("a", "https://bbc.com/a", "bbc.com")]
     # Act + Assert
-    assert await page_reader.fetch_sources(candidates, EXPERT_SOURCES) == []
+    assert await page_reader.fetch_sources(candidates, NEWS_SOURCES) == []
 
 
 @pytest.mark.anyio
@@ -164,7 +164,7 @@ async def test_off_list_redirect_is_not_requested(
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/start", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     # Assert
     assert source is None
@@ -199,7 +199,7 @@ async def test_same_domain_redirect_is_followed(
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/start", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     # Assert
     assert source is not None
@@ -233,7 +233,7 @@ async def test_redirect_limit_is_enforced(monkeypatch: pytest.MonkeyPatch) -> No
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/start", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     # Assert
     assert source is None
@@ -262,10 +262,10 @@ async def test_fetch_caps_extracted_text(monkeypatch: pytest.MonkeyPatch) -> Non
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/x", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     # Assert
-    assert source is not None and len(source.text) <= EXPERT_SOURCES.max_source_chars
+    assert source is not None and len(source.text) <= NEWS_SOURCES.max_source_chars
 
 
 @pytest.mark.anyio
@@ -300,7 +300,7 @@ async def test_a_fetched_page_carries_its_byline(
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/x", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     # Assert
     assert source is not None and source.author == "Alexander Gabuev"
@@ -330,7 +330,7 @@ async def test_a_page_without_a_byline_has_an_empty_author(
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/x", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     # Assert
     assert source is not None and source.author == ""
@@ -446,7 +446,7 @@ async def test_a_byline_failure_keeps_the_page(monkeypatch: pytest.MonkeyPatch) 
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/x", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     # Assert
     assert source is not None and source.author == ""
@@ -475,7 +475,7 @@ async def test_fetch_span_records_cut_page(
     captured_spans: InMemorySpanExporter,
 ) -> None:
     # Arrange
-    policy = dataclasses.replace(EXPERT_SOURCES, max_source_chars=20000)
+    policy = dataclasses.replace(NEWS_SOURCES, max_source_chars=20000)
 
     async def fake_get(
         self: httpx.AsyncClient,
@@ -531,7 +531,7 @@ async def test_fetch_span_keeps_text_at_the_cap_edges(
     # Arrange
     # A 600-character cap just above the policy's 500-character `too_short`
     # floor: the cap-1, cap, and cap+1 edges.
-    policy = dataclasses.replace(EXPERT_SOURCES, max_source_chars=600)
+    policy = dataclasses.replace(NEWS_SOURCES, max_source_chars=600)
 
     async def fake_get(
         self: httpx.AsyncClient,
@@ -704,7 +704,7 @@ async def test_fetch_span_records_each_drop_reason(
         monkeypatch.setattr(page_reader, "_extract_page", raising_extract)
     # Act
     source = await page_reader._fetch_and_extract(
-        httpx.AsyncClient(), candidate, EXPERT_SOURCES
+        httpx.AsyncClient(), candidate, NEWS_SOURCES
     )
     span = _span_by_name(captured_spans, "fetch_source")
     # Assert
@@ -729,7 +729,7 @@ async def test_fetch_span_records_the_status_of_a_rejected_page(
     monkeypatch.setattr(httpx.AsyncClient, "get", forbidden)
     candidate = Candidate("t", "https://bbc.com/x", "bbc.com")
     # Act
-    await page_reader._fetch_and_extract(httpx.AsyncClient(), candidate, EXPERT_SOURCES)
+    await page_reader._fetch_and_extract(httpx.AsyncClient(), candidate, NEWS_SOURCES)
     span = _span_by_name(captured_spans, "fetch_source")
     # Assert
     assert _attrs(span)["source.status_code"] == 403
@@ -771,7 +771,7 @@ async def test_a_failed_fetch_records_its_cause_on_the_span(
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/x", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     span = _span_by_name(captured_spans, "fetch_source")
     # Assert
@@ -803,7 +803,7 @@ async def test_a_page_that_loads_records_no_failure(
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/x", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     span = _span_by_name(captured_spans, "fetch_source")
     # Assert
@@ -837,7 +837,7 @@ async def test_an_off_list_redirect_records_no_failure(
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/x", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     span = _span_by_name(captured_spans, "fetch_source")
     # Assert
@@ -929,7 +929,7 @@ async def test_a_telemetry_failure_keeps_the_page(
     source = await page_reader._fetch_and_extract(
         httpx.AsyncClient(),
         Candidate("t", "https://bbc.com/x", "bbc.com"),
-        EXPERT_SOURCES,
+        NEWS_SOURCES,
     )
     span = _span_by_name(captured_spans, "fetch_source")
     # Assert

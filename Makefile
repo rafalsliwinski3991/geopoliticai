@@ -1,5 +1,5 @@
 .PHONY: up down restart logs services ps config help migrate-web migrate-agentic \
-	createsuperuser e2e-user test-web-backend test-web-integration test-mcp-server sync-copilot inventory \
+	createsuperuser e2e-user test-web-backend test-web-integration sync-copilot inventory \
 	link-skills
 
 COMPOSE ?= docker compose
@@ -82,10 +82,6 @@ test-web-backend:
 test-web-integration:
 	$(DJANGO_HOST_ENV) uv run --directory web_backend python manage.py test tests.integration_tests
 
-# Unit tests only; the container tests run inside the image (CLAUDE.md, Commands).
-test-mcp-server:
-	uv run --directory mcp_server pytest
-
 # Skills excluded from the copied and linked ports. Copilot CLI discovers
 # `e2e` directly in .claude/skills; `swarm` needs the Claude-only PTC runtime.
 SKIP_SKILLS := swarm e2e
@@ -142,7 +138,7 @@ help:
 		'down      Stop and remove the application containers' \
 		'restart   Restart the application containers' \
 		'logs      Follow application logs' \
-		'logs-SERVICE Follow logs for one service (frontend, agentic-backend, web-backend, postgres, phoenix, mcp-server)' \
+		'logs-SERVICE Follow logs for one service (frontend, agentic-backend, web-backend, postgres, phoenix)' \
 		'services  List all Compose services' \
 		'ps        Show container status' \
 		'config    Render the effective Compose configuration' \
@@ -154,7 +150,6 @@ help:
 		'link-skills Symlink .claude/skills into .opencode/skills and .agents/skills (Claude Code is canonical; harness-only skills stay untouched)' \
 		'test-web-backend Run the Django service test suite (unit tests; integration excluded)' \
 		'test-web-integration Run the Django integration suite against the dev Postgres' \
-		'test-mcp-server Run the MCP server unit tests' \
 		'' \
 		'Ports can be overridden, for example:' \
 		'  make up FRONTEND_PORT=8083 BACKEND_PORT=3002 POSTGRES_PORT=55433'

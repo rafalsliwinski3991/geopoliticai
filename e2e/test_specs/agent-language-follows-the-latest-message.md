@@ -10,7 +10,7 @@
 
 ## Expected results
 - Both answers are not empty, contain at least one link, and show no error bubble.
-- The first answer ends with a "Co dalej?" footer and does not contain "What next?".
-- The second answer ends with a "What next?" footer and does not contain "Co dalej?".
-- The streamed progress for each step includes "Searching and reading sources...".
+- The first answer contains at least one Polish letter (ą, ć, ę, ł, ń, ó, ś, ź or ż), so it is in Polish.
+- The second answer contains none of the letters ą, ę or ż, so it is in English.
+- The streamed progress for each step includes "Analysing the sources...".
 - The meter shows 2 more used than in step 1.

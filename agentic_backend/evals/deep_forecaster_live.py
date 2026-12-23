@@ -28,8 +28,8 @@ from evals.helpers.run import run
 from evals.judges.deep_forecaster_live import judges
 from shared.errors import ResearchLimitError
 
-# 2.5x the forecaster's wall cap (`ForecastLimits.wall_seconds`, 840 s). The
-# task runs under the wall itself; this bounds a task that outlives the cap's
+# The research wall (240 s) and 2.2x the forecaster's (`ForecastLimits.wall_seconds`,
+# 840 s). Each runs under its own wall; this bounds a task that outlives a cap's
 # cancel (`capped_run.run_under_time_limits` abandons such a task).
 TIMEOUT_SECONDS = 2_100
 WALL_MESSAGE = "The forecast ran past its {seconds:g}-second wall."
@@ -78,20 +78,31 @@ async def run_deep_forecaster_live(input: dict[str, Any]) -> dict[str, Any]:
     from agents.capped_run import NO_CHECKPOINTER_CONFIG, run_under_time_limits
     from agents.deep_forecaster.config import LIMITS
     from agents.deep_forecaster.graph import build_graph
-    from agents.deep_forecaster.state import ForecastRun
+    from agents.deep_forecaster.state import ForecastRun, ResearchOutcome
+    from agents.web_researcher.graph import research_web
 
-    state: dict[str, Any] = {"question": input["query"]}
+    # Every case asks in English.
+    state: dict[str, Any] = {"question": input["query"], "language": "en"}
     # Bound to a name: a wall-capped row names the step the forecast was in
     # when the cap ended it, as `graph.forecast`'s 504 does (review thread).
     run = ForecastRun()
     step_seconds: dict[str, float] = {}
     started = time.monotonic()
 
+    async def research() -> None:
+        """Read the forecasters' pages, as the orchestrator's researcher does."""
+        found = await research_web(input["query"], "forecasters", lambda _: None)
+        state["sources"] = found.pages
+        state["research"] = ResearchOutcome(
+            found.searches, found.failed_searches, found.timed_out
+        )
+        step_seconds["research"] = round(time.monotonic() - started, 1)
+
     async def stream_steps() -> None:
         """Run the graph, merging each step's update into `state` and timing it."""
-        last = started
+        last = time.monotonic()
         async for update in build_graph().astream(
-            {"question": input["query"]},
+            dict(state),
             config=NO_CHECKPOINTER_CONFIG,
             context=run,
             stream_mode="updates",
@@ -105,6 +116,8 @@ async def run_deep_forecaster_live(input: dict[str, Any]) -> dict[str, Any]:
             last = now
 
     try:
+        # Research has its own limits, outside the forecast's wall.
+        await research()
         # The production wall (brainstorm review): a forecast the app would
         # end with a 504 is a failure here too, never a late "finished".
         _, capped = await run_under_time_limits(stream_steps(), LIMITS.wall_seconds)

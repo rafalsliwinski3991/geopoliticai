@@ -1,66 +1,23 @@
 """Unit tests for `agents.deep_forecaster.prompts`."""
 
 from agents.deep_forecaster import prompts
-from agents.deep_forecaster.config import LIMITS
 from agents.deep_forecaster.prompts import (
     _UNTRUSTED_RULE,
     DRAFT_CLAIMS_PROMPT,
     DRAFT_CLAIMS_RETRY_INSTRUCTIONS,
-    LEAD_SYSTEM_PROMPT,
     MEMBER_SYSTEM_PROMPT,
     RETRY_INSTRUCTIONS,
     ROUND_TWO_INSTRUCTIONS,
-    SCOUT_DESCRIPTION,
-    SCOUT_PROMPT,
     WRITE_SYSTEM_PROMPT,
 )
 
 
 def test_every_template_fills_with_its_documented_fields() -> None:
     # Raises nothing and leaves no `{`.
-    lead = LEAD_SYSTEM_PROMPT.format(
-        forecasters="- wojczal: Wojczal, focus",
-        max_searches=1,
-        max_sources=1,
-    )
     reask = prompts.REASK_PROMPT.format(
         why="its reason was empty", rejected="Claim 1: for — Reason 1. (Sources 1)"
     )
-    for text in (lead, SCOUT_PROMPT, reask):
-        assert "{" not in text, text
-
-
-def test_every_prompt_that_reads_pages_carries_the_untrusted_rule() -> None:
-    # Assert
-    assert _UNTRUSTED_RULE in LEAD_SYSTEM_PROMPT
-    assert _UNTRUSTED_RULE in SCOUT_PROMPT
-
-
-def test_lead_prompt_delegates_with_the_task_tool() -> None:
-    """The lead names the type it starts scouts under. The scout registers as
-    `scout`; the traces' refusals came from the old registration under
-    deepagents' reserved `general-purpose` (2026-10-19, Phoenix)."""
-    # Assert
-    assert "Delegate with the `task` tool" in LEAD_SYSTEM_PROMPT
-    assert '`subagent_type` "scout"' in LEAD_SYSTEM_PROMPT
-    assert not SCOUT_DESCRIPTION.startswith("Scout:")
-
-
-def test_scout_prompt_asks_for_batched_calls() -> None:
-    """The scout writes two to five queries per search call and reads up to
-    five URLs in one `read_sources` call, so one model turn does one batch of
-    work; the description names the tool the scout reads with."""
-    # Act + Assert
-    assert "`read_sources`" in SCOUT_PROMPT
-    assert "`read_sources`" in SCOUT_DESCRIPTION
-    assert "`read_source`" not in SCOUT_PROMPT
-    assert "`read_source`" not in SCOUT_DESCRIPTION
-    # The numbers the prompt names are the cap code enforces (`max_batch`),
-    # not a second copy that a cap change would leave stale (review thread):
-    # with max_batch at 5 the prompt reads "two to five" / "up to five".
-    assert LIMITS.max_batch == 5
-    assert "two to 5 different queries" in SCOUT_PROMPT
-    assert "up to 5 URLs" in SCOUT_PROMPT
+    assert "{" not in reask, reask
 
 
 def test_the_write_prompt_fills_with_today_and_carries_the_untrusted_rule() -> None:

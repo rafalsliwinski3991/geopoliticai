@@ -1,11 +1,11 @@
 """Stand-ins for every outside call a turn makes, with a configurable delay.
 
 Everything between the HTTP request and these seams is the production code:
-FastAPI, auth, the rate limit, `quota.charge_turn`, the orchestrator and expert
-graphs, LangGraph streaming and checkpointing, and the page reader's
+FastAPI, auth, the rate limit, `quota.charge_turn`, the orchestrator, researcher
+and expert agents, LangGraph streaming and checkpointing, and the page reader's
 trafilatura extraction. Only these are replaced:
 
-- the OpenAI clients (`services.llm._build_client` and `_build_structured_client`),
+- the three agents' models (each module's `build_model`),
 - one Brave request (`services.web_search._brave_batch`),
 - the page fetch transport (`services.page_reader.build_fetch_client`),
 - the Django-owned tables (`db/web/sql.py`'s helpers, as `api.routes`,
@@ -19,12 +19,14 @@ every time; its timings measure this service, plus the delays set here.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import os
 from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from functools import partial
 from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
@@ -35,25 +37,28 @@ from langchain_core.callbacks import (
     CallbackManagerForLLMRun,
 )
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    HumanMessage,
+    ToolMessage,
+)
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
-from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.constants import TAG_NOSTREAM
 
-from agents.document_handler.nodes.retrieve import RewrittenQuery
-from agents.expert.calculation import CalculationDecision
 from agents.orchestrator import build_graph
-from api import documents, quota, rate_limit, routes, stream
+from agents.orchestrator.turn import get_current_turn
+from api import quota, rate_limit, routes, stream
 from api.app import app
 from db.web.sql import ThreadRow, quota_day
 from loadtests.turns import RESEARCH_KEYWORD
 from models import Candidate, SourcePolicy
-from services import llm, page_reader, web_search
-from shared.config import LLMSettings
+from services import page_reader, web_search
 
 CHAT_ANSWER = "Hello! Ask me about any geopolitical question and I will research it."
-# Every non-routing call (the expert's answer, the supervisor's footer) streams
-# this, one word per chunk.
+# The expert's answer and the orchestrator's, which streams it one word per chunk.
 ANSWER_TEXT = (
     "Load-test answer. The situation remains tense, with both sides signalling "
     "readiness to talk while reinforcing their positions, according to the "
@@ -61,8 +66,9 @@ ANSWER_TEXT = (
     "breakthrough before the next summit [2](https://www.dw.com/loadtest/0)."
 )
 # Brave results per batch, one per domain: three batches give twelve
-# candidates, which the expert cuts to its `RETRIEVAL.fetch_candidates`.
+# candidates, of which the researcher fake reads `PAGES_READ`.
 RESULTS_PER_BATCH = 4
+PAGES_READ = 5
 ARTICLE_PARAGRAPH = (
     "Diplomats from both capitals met again this week to discuss the ceasefire "
     "line, the exchange of prisoners and the reopening of the border crossings. "
@@ -70,6 +76,13 @@ ARTICLE_PARAGRAPH = (
     "reached on the sequencing of troop withdrawals or on monitoring. "
 )
 ARTICLE_PARAGRAPHS = 12
+# The modules whose `build_model` the fakes replace, and whether that model's
+# tokens are the answer.
+AGENT_MODULES = (
+    ("agents.orchestrator.agent", True),
+    ("agents.web_researcher.graph", False),
+    ("agents.expert.agent", False),
+)
 
 
 @dataclass(frozen=True)
@@ -83,68 +96,73 @@ class LatencyProfile:
     db: float = 0.0
 
 
+def _call(name: str, **args: Any) -> AIMessage:
+    """Return a reply that calls one tool."""
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": name,
+                "args": args,
+                "id": f"call-{uuid4().hex}",
+                "type": "tool_call",
+            }
+        ],
+    )
+
+
 class FakeChatModel(BaseChatModel):
     """A chat model that answers from a fixed script after the profile's delay.
 
-    With tools bound it is the supervisor: document mode calls `run_document`;
-    otherwise `RESEARCH_KEYWORD` selects `run_expert` instead of small talk.
-    Unbound it streams `ANSWER_TEXT`.
+    Its bound tools say which agent it is. The orchestrator researches and asks
+    the expert when the query holds `RESEARCH_KEYWORD`, and otherwise makes
+    small talk; the researcher searches once and reads once; the expert has no
+    tools and writes `ANSWER_TEXT`.
     """
 
     first_token_delay: float = 0.0
     per_token_delay: float = 0.0
-    tools_bound: bool = False
-    document_bound: bool = False
+    tool_names: frozenset[str] = frozenset()
 
     @property
     def _llm_type(self) -> str:
         return "loadtest-fake"
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
-        """Return a copy that routes like the supervisor."""
+        """Return a copy that routes like the agent holding these tools."""
         return self.model_copy(
-            update={
-                "tools_bound": True,
-                "document_bound": any(tool.name == "run_document" for tool in tools),
-            }
+            update={"tool_names": frozenset(tool.name for tool in tools)}
         )
 
-    def with_structured_output(self, schema: Any, **kwargs: Any) -> Any:
-        """Script the expert assessment and the document rewrite."""
-
-        async def reply(
-            messages: list[BaseMessage],
-        ) -> CalculationDecision | RewrittenQuery:
-            await asyncio.sleep(self.first_token_delay)
-            if schema is CalculationDecision:
-                return CalculationDecision(code=None)
-            if schema is RewrittenQuery:
-                return RewrittenQuery(
-                    search_query=messages[-1].text, language="en", scope="passages"
-                )
-            raise ValueError(f"No load-test response for {schema}")
-
-        return RunnableLambda(reply)
-
     def _reply(self, messages: list[BaseMessage]) -> AIMessage:
-        if not self.tools_bound:
-            return AIMessage(ANSWER_TEXT)
         query = next(
             (m.text for m in reversed(messages) if isinstance(m, HumanMessage)), ""
         )
-        if not self.document_bound and RESEARCH_KEYWORD not in query.lower():
-            return AIMessage(CHAT_ANSWER)
-        return AIMessage(
-            content="",
-            tool_calls=[
-                {
-                    "name": "run_document" if self.document_bound else "run_expert",
-                    "args": {"query": query},
-                    "id": f"call-{uuid4().hex}",
-                    "type": "tool_call",
-                }
-            ],
-        )
+        done = {
+            m.name: m.text
+            for m in get_current_turn(messages)  # type: ignore[arg-type]
+            if isinstance(m, ToolMessage)
+        }
+        if "web_researcher" in self.tool_names:
+            if RESEARCH_KEYWORD not in query.lower():
+                return AIMessage(CHAT_ANSWER)
+            if "expert" in done:
+                return AIMessage(ANSWER_TEXT)
+            if "web_researcher" in done:
+                return _call("expert", question=query)
+            return _call("web_researcher", question=query, sources="news")
+        if "search" in self.tool_names:
+            if "read" in done:
+                return AIMessage("The talks continue.")
+            if "search" in done:
+                urls = [
+                    line.rsplit(" | ", 1)[1]
+                    for line in done["search"].splitlines()
+                    if " | https://" in line
+                ]
+                return _call("read", urls=urls[:PAGES_READ])
+            return _call("search", queries=[query])
+        return AIMessage(ANSWER_TEXT)
 
     def _generate(
         self,
@@ -241,12 +259,6 @@ class InMemoryWebDb:
         self.owners.setdefault(thread_id, (user_id, title, datetime.now(UTC)))
         return self.owners[thread_id][0] == user_id
 
-    async def read_document_name(
-        self, pool: Any, *, thread_id: str, user_id: int
-    ) -> None:
-        """No thread has a document: the load test never uploads one."""
-        return None
-
     async def owns_thread(self, pool: Any, *, thread_id: str, user_id: int) -> bool:
         """Report whether this thread exists and belongs to this user."""
         return (
@@ -320,12 +332,11 @@ def fake_backend(profile: LatencyProfile) -> Iterator[InMemoryWebDb]:
     """
     db = InMemoryWebDb(delay=profile.db)
 
-    def build_model(
-        settings: LLMSettings, *, use_responses_api: bool | None = None
-    ) -> FakeChatModel:
+    def fake_model(user_facing: bool) -> FakeChatModel:
         return FakeChatModel(
             first_token_delay=profile.llm_first_token,
             per_token_delay=profile.llm_per_token,
+            tags=[] if user_facing else [TAG_NOSTREAM],
         )
 
     async def brave_batch(
@@ -361,8 +372,11 @@ def fake_backend(profile: LatencyProfile) -> Iterator[InMemoryWebDb]:
         stack.enter_context(
             patch.dict(os.environ, {"BRAVE_SEARCH_KEY": "loadtest-fake-key"})
         )
-        stack.enter_context(patch.object(llm, "_build_client", build_model))
-        stack.enter_context(patch.object(llm, "_build_structured_client", build_model))
+        for module_name, user_facing in AGENT_MODULES:
+            module = importlib.import_module(module_name)
+            stack.enter_context(
+                patch.object(module, "build_model", partial(fake_model, user_facing))
+            )
         stack.enter_context(patch.object(web_search, "_brave_batch", brave_batch))
         stack.enter_context(
             patch.object(page_reader, "build_fetch_client", build_fetch_client)
@@ -375,12 +389,6 @@ def fake_backend(profile: LatencyProfile) -> Iterator[InMemoryWebDb]:
             (routes, "quota_used"),
         ):
             stack.enter_context(patch.object(module, name, getattr(db, name)))
-        stack.enter_context(
-            patch.object(routes, "read_document_name", db.read_document_name)
-        )
-        stack.enter_context(
-            patch.object(documents, "read_document_name", db.read_document_name)
-        )
         for name in (
             "quota_used",
             "increment_quota",

@@ -2,15 +2,13 @@ import pytest
 from pydantic import ValidationError
 
 from agents.deep_forecaster.consts import progress as deep_forecaster_progress
-from agents.orchestrator.consts.progress import SEARCH_PROGRESS
-from agents.reporter.consts.progress import OUTLINE_PROGRESS, REPORT_PROGRESS
+from agents.orchestrator.consts.progress import EXPERT_PROGRESS
+from agents.web_researcher.consts import progress as researcher_progress
 from api import stream
 from shared.frames import (
     NODE_EVENT,
     ErrorFrame,
     Frame,
-    NoticeEvent,
-    PauseFrame,
     ProgressFrame,
     ResultFrame,
     TokenFrame,
@@ -32,20 +30,8 @@ from shared.frames import (
             id="token",
         ),
         pytest.param(
-            PauseFrame(
-                outline=["Intro", "Analysis"],
-                notice="",
-                revisions_used=0,
-                revisions_allowed=2,
-            ),
-            'data: {"outline": ["Intro", "Analysis"], "notice": "", '
-            '"revisions_used": 0, "revisions_allowed": 2, "type": "pause"}\n\n',
-            id="pause",
-        ),
-        pytest.param(
-            ResultFrame(output="Done.", kind="answer", truncated=False),
-            'data: {"type": "result", "output": "Done.", "kind": "answer", '
-            '"truncated": false}\n\n',
+            ResultFrame(output="Done.", truncated=False),
+            'data: {"type": "result", "output": "Done.", "truncated": false}\n\n',
             id="result",
         ),
         pytest.param(
@@ -68,16 +54,6 @@ def test_each_frame_encodes_to_the_old_bytes(frame: Frame, expected: str) -> Non
     assert encoded == expected
 
 
-def test_a_pause_without_the_revision_counts_is_rejected() -> None:
-    """The gate always sends the counts, so a pause missing them is a producer bug."""
-    # Arrange
-    fields = {"outline": ["Intro"], "notice": "Nothing to report."}
-
-    # Act / Assert
-    with pytest.raises(ValidationError):
-        PauseFrame.model_validate(fields)
-
-
 @pytest.mark.parametrize(
     ("event", "expected"),
     [
@@ -91,20 +67,10 @@ def test_a_pause_without_the_revision_counts_is_rejected() -> None:
             ProgressFrame(node="classify", label="Thinking..."),
             id="progress frame",
         ),
-        pytest.param(
-            {"type": "notice", "text": "The answer."},
-            NoticeEvent(text="The answer."),
-            id="notice dict",
-        ),
-        pytest.param(
-            TokenFrame(content="First slice."),
-            TokenFrame(content="First slice."),
-            id="specialist token",
-        ),
     ],
 )
 def test_a_node_event_reads_a_frame_or_a_dict(
-    event: object, expected: ProgressFrame | NoticeEvent | TokenFrame
+    event: object, expected: ProgressFrame
 ) -> None:
     """A node writes a frame object and a test fake writes the plain dict; both read as one frame."""
     # Arrange
@@ -132,7 +98,7 @@ def test_an_unknown_node_event_is_refused() -> None:
     [
         pytest.param(
             stream.THINKING_PROGRESS,
-            'data: {"type": "progress", "node": "supervisor", '
+            'data: {"type": "progress", "node": "orchestrator", '
             '"label": "Thinking..."}\n\n',
             id="api thinking",
         ),
@@ -143,51 +109,30 @@ def test_an_unknown_node_event_is_refused() -> None:
             id="api answer",
         ),
         pytest.param(
-            SEARCH_PROGRESS,
-            'data: {"type": "progress", "node": "search_and_fetch", '
-            '"label": "Searching and reading sources..."}\n\n',
-            id="orchestrator search",
-        ),
-        pytest.param(
-            OUTLINE_PROGRESS,
-            'data: {"type": "progress", "node": "outline", '
-            '"label": "Reading the conversation..."}\n\n',
-            id="reporter outline",
-        ),
-        pytest.param(
-            REPORT_PROGRESS,
-            'data: {"type": "progress", "node": "write", '
-            '"label": "Writing the report..."}\n\n',
-            id="reporter write",
+            EXPERT_PROGRESS,
+            'data: {"type": "progress", "node": "expert", '
+            '"label": "Analysing the sources..."}\n\n',
+            id="orchestrator expert",
         ),
         pytest.param(
             ProgressFrame(
-                node=deep_forecaster_progress.PROGRESS_NODE,
-                label=deep_forecaster_progress.RESEARCH_LABEL,
-            ),
-            'data: {"type": "progress", "node": "deep_forecaster", '
-            '"label": "Planning the research..."}\n\n',
-            id="deep forecaster research",
-        ),
-        pytest.param(
-            ProgressFrame(
-                node=deep_forecaster_progress.PROGRESS_NODE,
-                label=deep_forecaster_progress.SEARCH_PROGRESS_LABEL.format(
+                node=researcher_progress.PROGRESS_NODE,
+                label=researcher_progress.SEARCH_PROGRESS_LABELS["forecasters"].format(
                     used=1, cap=8
                 ),
             ),
-            'data: {"type": "progress", "node": "deep_forecaster", '
+            'data: {"type": "progress", "node": "web_researcher", '
             '"label": "Searching the forecasters\' sites (1 of 8)..."}\n\n',
-            id="deep forecaster search",
+            id="researcher search",
         ),
         pytest.param(
             ProgressFrame(
-                node=deep_forecaster_progress.PROGRESS_NODE,
-                label=deep_forecaster_progress.READ_PROGRESS_LABEL.format(count=3),
+                node=researcher_progress.PROGRESS_NODE,
+                label=researcher_progress.READ_PROGRESS_LABEL.format(count=3),
             ),
-            'data: {"type": "progress", "node": "deep_forecaster", '
+            'data: {"type": "progress", "node": "web_researcher", '
             '"label": "Reading sources (3 so far)..."}\n\n',
-            id="deep forecaster read",
+            id="researcher read",
         ),
         pytest.param(
             ProgressFrame(

@@ -29,7 +29,6 @@ from pydantic import (
 )
 
 from evals.helpers import phoenix
-from evals.helpers.graph import load_sources, replay_sources
 from evals.helpers.judge import (
     JUDGE_ERROR,
     MIN_AVERAGE,
@@ -47,11 +46,11 @@ EvalKind = Literal["fixed", "live"]
 Task = Callable[[dict[str, Any]], Coroutine[Any, Any, dict[str, Any]]]
 DATASETS_DIR = Path(__file__).parents[1] / "datasets"
 TIMEOUT_SECONDS = 180
-# A fixed eval replays its pages, so it needs no Brave key; a live eval searches.
-FIXED_ENV_VARS = ("OPENAI_API_KEY", "OPENROUTER_API_KEY")
+# A fixed eval reads recorded inputs, so it needs no Brave key; a live eval searches.
+FIXED_ENV_VARS = ("OPENROUTER_API_KEY",)
 LIVE_ENV_VARS = (*FIXED_ENV_VARS, "BRAVE_SEARCH_KEY")
 # One name per idea across every dataset (brainstorm 2026Oct21 Q1).
-InputKey = Literal["query", "messages", "sources", "replies", "document"]
+InputKey = Literal["query", "messages", "sources", "source_list"]
 logger = logging.getLogger("agent")
 
 
@@ -263,7 +262,7 @@ async def run(
         git_commit=commit,
         git_branch=git_branch(),
         examples=examples,
-        task=_wrap_live_task(task) if kind == "live" else _wrap_fixed_task(task),
+        task=_wrap_live_task(task) if kind == "live" else task,
         judges=judges,
         classifiers=build_classifiers(judges),
         timeout=timeout,
@@ -277,17 +276,6 @@ async def run(
     if problems:
         raise SystemExit(1)
     logger.info("%s eval passed", eval_name)
-
-
-def _wrap_fixed_task(task: Task) -> Task:
-    """Run each case with its recorded pages in place of search; no pages, no search."""
-
-    async def run_case(input: dict[str, Any]) -> dict[str, Any]:
-        sources = load_sources(input["sources"]) if "sources" in input else None
-        with replay_sources(sources):
-            return await task(input)
-
-    return run_case
 
 
 def _wrap_live_task(task: Task) -> Task:

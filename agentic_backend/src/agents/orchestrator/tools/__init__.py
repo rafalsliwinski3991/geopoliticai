@@ -1,20 +1,9 @@
-"""Specialist tools for the supervisor orchestrator."""
+"""The orchestrator's tools."""
 
-from agents.orchestrator.tools.deep_forecaster import run_deep_forecaster
-from agents.orchestrator.tools.document import run_document
-from agents.orchestrator.tools.expert import run_expert
-from agents.orchestrator.tools.reporter import run_reporter
+from agents.orchestrator.tools.deep_forecaster import deep_forecaster
+from agents.orchestrator.tools.expert import expert
+from agents.orchestrator.tools.web_researcher import web_researcher
 
-RESEARCH_TOOLS = [run_expert, run_deep_forecaster, run_reporter]
-DOCUMENT_TOOLS = [run_document]
-ALL_TOOLS = [*RESEARCH_TOOLS, *DOCUMENT_TOOLS]
+ALL_TOOLS = [web_researcher, expert, deep_forecaster]
 
-__all__ = [
-    "ALL_TOOLS",
-    "DOCUMENT_TOOLS",
-    "RESEARCH_TOOLS",
-    "run_deep_forecaster",
-    "run_document",
-    "run_expert",
-    "run_reporter",
-]
+__all__ = ["ALL_TOOLS", "deep_forecaster", "expert", "web_researcher"]

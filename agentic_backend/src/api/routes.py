@@ -18,7 +18,6 @@ from agents.orchestrator import (
 )
 from api.auth import Identity, require_identity
 from api.rate_limit import enforce_rate_limit
-from db.agentic.chunks import read_document_name
 from db.web.sql import (
     MAX_THREAD_ID_LENGTH,
     THREAD_ID_PATTERN,
@@ -85,7 +84,6 @@ class ThreadMessages(BaseModel):
 
     thread_id: str
     messages: list[ChatMessage]
-    document: str | None = None
 
 
 async def _thread_messages(graph: Any, thread_id: str) -> list[ChatMessage]:
@@ -103,12 +101,13 @@ async def _thread_messages(graph: Any, thread_id: str) -> list[ChatMessage]:
         if msg.type == "human":
             rendered.append(ChatMessage(role="user", text=msg.text))
         elif isinstance(msg, ToolMessage):
-            text = (
-                msg.artifact.get("text", msg.content)
-                if isinstance(msg.artifact, dict)
-                else msg.content
-            )
-            rendered.append(ChatMessage(role="assistant", text=str(text)))
+            # A tool result is material for the orchestrator, never a message.
+            # Only a conversation from before the cutover kept its answers
+            # there, in the artifact's `text`.
+            if isinstance(msg.artifact, dict) and "text" in msg.artifact:
+                rendered.append(
+                    ChatMessage(role="assistant", text=str(msg.artifact["text"]))
+                )
         elif isinstance(msg, AIMessage) and msg.text and not msg.tool_calls:
             if msg.text.startswith(FOOTER_PREFIX) and rendered:
                 rendered[-1].text += msg.text
@@ -155,9 +154,6 @@ async def read_thread_endpoint(
     return ThreadMessages(
         thread_id=thread_id,
         messages=await _thread_messages(request.app.state.graph, thread_id),
-        document=await read_document_name(
-            pool, thread_id=thread_id, user_id=identity.user_id
-        ),
     )
 
 

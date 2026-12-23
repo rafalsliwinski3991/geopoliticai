@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import re
 import subprocess
@@ -55,7 +54,6 @@ def _set_up_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake_run: Any) 
     for name in ("orchestrator_fixed", "deep_forecaster_live", "x_fixed", "x_live"):
         case = _case() if name.endswith("_fixed") else _case(expected=_MISSING)
         _write_dataset(tmp_path, f"{name}.json", _wrap(case))
-    monkeypatch.setenv("OPENAI_API_KEY", "k")
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     monkeypatch.setattr(run_mod, "init_environment", lambda *a, **kw: None)
     monkeypatch.setattr(run_mod, "init_tracing", lambda: True)
@@ -670,55 +668,6 @@ async def _run_wrapped_task(
     _write_dataset(tmp_path, f"{eval_name}.json", _wrap(case))
     await run_mod.run(eval_name=eval_name, task=task, judges=[_always_pass_judge()])
     return outputs[0]
-
-
-@pytest.mark.anyio
-async def test_a_fixed_case_replays_its_recorded_pages(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # Arrange
-    search_node: Any = importlib.import_module("agents.expert.nodes.search_and_fetch")
-    case = _case(
-        input={
-            "query": "q",
-            "sources": [{"title": RECORDED_TITLE, "url": RECORDED_URL, "text": "t"}],
-        }
-    )
-
-    async def _search_task(input: dict[str, Any]) -> dict[str, Any]:
-        candidates = await search_node.search_allowlisted("q", None)
-        fetched = await search_node.fetch_sources(candidates, None)
-        return {"titles": [source.title for source in fetched]}
-
-    # Act
-    output = await _run_wrapped_task(
-        monkeypatch, tmp_path, eval_name="x_fixed", case=case, task=_search_task
-    )
-
-    # Assert
-    assert output == {"titles": [RECORDED_TITLE]}
-
-
-@pytest.mark.anyio
-async def test_a_fixed_case_without_pages_cannot_search(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # Arrange
-    search_node: Any = importlib.import_module("agents.expert.nodes.search_and_fetch")
-
-    async def _search_task(input: dict[str, Any]) -> dict[str, Any]:
-        await search_node.search_allowlisted("q", None)
-        return {}
-
-    # Act + Assert
-    with pytest.raises(RuntimeError, match="no recorded sources"):
-        await _run_wrapped_task(
-            monkeypatch,
-            tmp_path,
-            eval_name="x_fixed",
-            case=_case(),
-            task=_search_task,
-        )
 
 
 @pytest.mark.anyio

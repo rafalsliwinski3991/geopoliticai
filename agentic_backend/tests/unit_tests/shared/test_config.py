@@ -10,10 +10,8 @@ from shared.config import (
     _REPO_ROOT_ENV,
     DAILY_RESEARCH_TURNS,
     DAILY_RESEARCH_TURNS_ALL_USERS,
-    DEFAULT_LLM_SETTINGS,
     FORECAST_TURN_COST,
     MAX_DAILY_REFUND_UNITS,
-    LLMSettings,
     LogContextFilter,
     bind_log_context,
     get_trace_endpoint,
@@ -98,37 +96,6 @@ def test_an_invalid_cutoff_is_rejected(
     # Act + Assert
     with pytest.raises(ValueError, match="THREAD_WRITE_CUTOFF"):
         read_thread_write_cutoff()
-
-
-def test_default_llm_settings_values() -> None:
-    # Assert
-    assert DEFAULT_LLM_SETTINGS.model == "gpt-4o-mini"
-    assert DEFAULT_LLM_SETTINGS.temperature == 0.0
-    assert DEFAULT_LLM_SETTINGS.timeout_seconds == 60.0
-    assert DEFAULT_LLM_SETTINGS.max_output_tokens == 16_384
-    assert DEFAULT_LLM_SETTINGS.reasoning_effort is None
-
-
-def test_llm_settings_is_overridable_per_call_site() -> None:
-    # Act
-    overridden = LLMSettings(
-        model="gpt-4o", temperature=0.7, timeout_seconds=30.0, max_output_tokens=1024
-    )
-    # Assert
-    assert overridden.model == "gpt-4o"
-    assert overridden.temperature == 0.7
-    assert overridden.timeout_seconds == 30.0
-    assert overridden.max_output_tokens == 1024
-    assert DEFAULT_LLM_SETTINGS.model == "gpt-4o-mini"
-
-
-def test_reasoning_effort_is_overridable_per_call_site() -> None:
-    # Act
-    overridden = LLMSettings(model="gpt-5-mini", reasoning_effort="low")
-
-    # Assert
-    assert overridden.reasoning_effort == "low"
-    assert DEFAULT_LLM_SETTINGS.reasoning_effort is None
 
 
 def test_repo_root_env_resolves_to_the_repo_root() -> None:
@@ -240,7 +207,6 @@ def test_the_api_accepts_council_access_without_a_native_gemini_key(
     from shared.config import require_env
 
     for key in (
-        "OPENAI_API_KEY",
         "BRAVE_SEARCH_KEY",
         "JWT_SIGNING_KEY",
         "OPENROUTER_API_KEY",
@@ -259,7 +225,7 @@ def test_the_api_requires_openrouter_for_the_council(
     # Arrange
     from shared.config import require_env
 
-    for key in ("OPENAI_API_KEY", "BRAVE_SEARCH_KEY", "JWT_SIGNING_KEY"):
+    for key in ("BRAVE_SEARCH_KEY", "JWT_SIGNING_KEY"):
         monkeypatch.setenv(key, "test")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 

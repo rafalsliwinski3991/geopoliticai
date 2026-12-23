@@ -51,10 +51,6 @@ INSERTS = {
         "INSERT INTO {t} (thread_id, checkpoint_ns, checkpoint_id, task_id, idx,"
         " channel, blob) VALUES (%s, '', 'probe', 'task', 0, 'probe', ''::bytea)"
     ),
-    "document_chunks": (
-        "INSERT INTO {t} (thread_id, user_id, filename, chunk_index, content, embedding)"
-        " VALUES (%s, 1, 'probe.pdf', 1, 'probe', array_fill(0, ARRAY[1536])::vector)"
-    ),
 }
 
 

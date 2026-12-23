@@ -12,12 +12,10 @@ import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from agents.orchestrator.graph import build_runtime_config
-from agents.reporter.state import OutlineDraft, ResumeIntent
+from agents.orchestrator import build_runtime_config
 from api import app as app_module
-from api import documents, rate_limit, stream
+from api import rate_limit
 from db.web.sql import claim_thread, find_owned_thread_created_at
-from models import OutlinePause
 
 pytestmark = pytest.mark.anyio
 
@@ -27,7 +25,7 @@ SIGNING_KEY = "integration-only-thread-cutoff-signing-key"
 OLD_QUESTION = "What did the forecaster say?"
 OLD_ANSWER = "The outlook changed. [Video](https://www.youtube.com/watch?v=example)"
 OLD_FOOTER = "\n\n---\n**What next?**\n- Deep research (10 research turns)"
-REPORT = "The approved report."
+CHAT_ANSWER = "Hello there."
 
 
 @pytest.fixture
@@ -40,7 +38,6 @@ async def account(
     monkeypatch.setattr(app_module, "init_tracing", lambda: None)
     monkeypatch.setattr(app_module, "require_env", lambda: None)
     rate_limit._rate_limit_store.clear()
-    rate_limit._upload_store.clear()
 
     app = app_module.app
     async with app_module.lifespan(app):
@@ -88,7 +85,6 @@ async def account(
                 for thread in rows:
                     await app.state.graph.checkpointer.adelete_thread(thread["id"])
                 for statement in (
-                    "DELETE FROM agentic.document_chunks WHERE user_id = %s",
                     "DELETE FROM chat_threads WHERE user_id = %s",
                     "DELETE FROM quota WHERE user_id = %s",
                     "DELETE FROM users_user WHERE id = %s",
@@ -123,61 +119,21 @@ async def seed_history(user_id: int, thread_id: str) -> None:
                 AIMessage(OLD_FOOTER),
             ]
         },
-        as_node="supervisor",
+        as_node="model",
     )
 
 
 @pytest.fixture
-def report_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    supervisor = import_module("agents.orchestrator.nodes.supervisor")
-    outline = import_module("agents.reporter.nodes.outline")
+def chat_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    orchestrator = import_module("agents.orchestrator.agent")
 
-    async def draft(*args: object, **kwargs: object) -> OutlineDraft:
-        return OutlineDraft(sections=["Outlook"], notice="")
-
-    async def approve(text: str, pause: OutlinePause) -> ResumeIntent:
-        return ResumeIntent(action="approve", instruction="")
-
-    class ReportRouter(FakeListChatModel):
-        def bind_tools(self, *args: object, **kwargs: object) -> "ReportRouter":
+    class ChatRouter(FakeListChatModel):
+        def bind_tools(self, *args: object, **kwargs: object) -> "ChatRouter":
             return self
 
-        async def ainvoke(self, *args: object, **kwargs: object) -> AIMessage:
-            return AIMessage(
-                "",
-                tool_calls=[
-                    {
-                        "name": "run_reporter",
-                        "args": {"topic": "Outlook"},
-                        "id": "call-report",
-                    }
-                ],
-            )
-
     monkeypatch.setattr(
-        supervisor, "_build_supervisor_client", lambda: ReportRouter(responses=[""])
+        orchestrator, "build_model", lambda: ChatRouter(responses=[CHAT_ANSWER])
     )
-    monkeypatch.setattr(outline, "ainvoke_structured", draft)
-    monkeypatch.setattr(stream, "classify_resume_intent", approve)
-    monkeypatch.setattr(
-        "services.llm._build_client",
-        lambda settings: FakeListChatModel(responses=[REPORT]),
-    )
-
-
-async def start_report(client: httpx.AsyncClient, thread_id: str) -> None:
-    response = await client.post(
-        "/api/run_pipeline/stream",
-        json={"thread_id": thread_id, "query": "Write a report."},
-    )
-    assert response.status_code == 200
-    pauses = [
-        frame
-        for line in response.text.splitlines()
-        if line.startswith("data: ")
-        and (frame := json.loads(line.removeprefix("data: ")))["type"] == "pause"
-    ]
-    assert [frame["outline"] for frame in pauses] == [["Outlook"]]
 
 
 async def test_only_the_owner_can_read_the_creation_time(
@@ -223,77 +179,22 @@ async def test_old_history_is_returned_as_saved(
     ]
 
 
-async def test_an_old_paused_report_cannot_resume(
-    account: tuple[httpx.AsyncClient, int, str], report_provider: None
+async def test_a_thread_created_after_the_cutoff_still_runs(
+    account: tuple[httpx.AsyncClient, int, str], chat_provider: None
 ) -> None:
-    """An old approval leaves the saved checkpoint and pending interrupt unchanged."""
+    """The cutoff freezes old conversations only; a new one must stay writable."""
     # Arrange
-    client, user_id, thread_id = account
-    await seed_history(user_id, thread_id)
-    await start_report(client, thread_id)
-    await archive_thread(thread_id)
-    graph = app_module.app.state.graph
-    config = build_runtime_config(thread_id=thread_id)
-    before = await graph.aget_state(config)
+    client, _, thread_id = account
 
     # Act
     response = await client.post(
-        "/api/run_pipeline/stream", json={"thread_id": thread_id, "resume": "Approve"}
-    )
-
-    # Assert
-    assert response.status_code == 410
-    assert await graph.aget_state(config) == before
-
-
-async def test_a_new_report_can_pause_and_resume(
-    account: tuple[httpx.AsyncClient, int, str], report_provider: None
-) -> None:
-    """The cutoff leaves a new report's normal saved approval path writable."""
-    # Arrange
-    client, user_id, thread_id = account
-    await seed_history(user_id, thread_id)
-    await start_report(client, thread_id)
-
-    # Act
-    response = await client.post(
-        "/api/run_pipeline/stream", json={"thread_id": thread_id, "resume": "Approve"}
+        "/api/run_pipeline/stream", json={"thread_id": thread_id, "query": "Hello"}
     )
 
     # Assert
     assert response.status_code == 200
-    assert {
-        "type": "result",
-        "output": REPORT,
-        "kind": "report",
-        "truncated": False,
-    } in [
+    assert {"type": "result", "output": CHAT_ANSWER, "truncated": False} in [
         json.loads(line.removeprefix("data: "))
         for line in response.text.splitlines()
         if line.startswith("data: ")
     ]
-
-
-async def test_old_thread_document_actions_still_work(
-    account: tuple[httpx.AsyncClient, int, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The turn gate does not prevent managing documents on an archived thread."""
-    # Arrange
-    client, user_id, thread_id = account
-    await seed_history(user_id, thread_id)
-    await archive_thread(thread_id)
-    path = f"/api/threads/{thread_id}/document"
-
-    async def embed(texts: list[str]) -> list[list[float]]:
-        return [[1.0] + [0.0] * 1535 for _ in texts]
-
-    monkeypatch.setattr(documents, "embed_texts", embed)
-
-    # Act
-    upload = await client.post(path, params={"filename": "notes.txt"}, content=b"Notes")
-    removal = await client.delete(path)
-
-    # Assert
-    assert upload.json() == {"filename": "notes.txt", "chunks": 1}
-    assert removal.status_code == 204
-    assert (await client.get(f"/api/threads/{thread_id}")).json()["document"] is None

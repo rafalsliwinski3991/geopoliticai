@@ -26,9 +26,9 @@ class DeleteSignalTest(TestCase):
 class PurgeStatementsTest(TestCase):
     """The statements a thread or user deletion runs against the `agentic` schema."""
 
-    def test_a_purge_deletes_the_uploaded_document_chunks_too(self) -> None:
-        # The chunks hold the full text of a user's upload, keyed by a bare
-        # thread_id like the checkpoints; deleting the thread must reach them.
+    def test_a_purge_deletes_only_from_the_checkpointers_tables(self) -> None:
+        # The documents table is dropped; a DELETE naming it would fail the whole
+        # thread or account deletion.
         # Arrange
         where = "thread_id = %s"
 
@@ -36,6 +36,11 @@ class PurgeStatementsTest(TestCase):
         statements = signals.purge_statements(where)
 
         # Assert
-        self.assertIn(
-            "DELETE FROM agentic.document_chunks WHERE thread_id = %s", statements
+        self.assertEqual(
+            statements,
+            (
+                "DELETE FROM agentic.checkpoint_writes WHERE thread_id = %s",
+                "DELETE FROM agentic.checkpoint_blobs WHERE thread_id = %s",
+                "DELETE FROM agentic.checkpoints WHERE thread_id = %s",
+            ),
         )

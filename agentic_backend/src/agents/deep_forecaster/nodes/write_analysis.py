@@ -11,7 +11,12 @@ from agents.deep_forecaster.citations import LINK, REMOVED_LINK
 from agents.deep_forecaster.config import WRITE_LLM_SETTINGS
 from agents.deep_forecaster.consts.progress import REWRITE_LABEL, WRITE_LABEL
 from agents.deep_forecaster.models import Analysis
-from agents.deep_forecaster.prompts import RETRY_INSTRUCTIONS, WRITE_SYSTEM_PROMPT
+from agents.deep_forecaster.prompts import (
+    LANGUAGE_NAMES,
+    RETRY_INSTRUCTIONS,
+    WRITE_CLOSING,
+    WRITE_SYSTEM_PROMPT,
+)
 from agents.deep_forecaster.render import (
     render_ballot,
     render_claims,
@@ -30,7 +35,12 @@ async def write_analysis(
     runtime.context.enter(
         REWRITE_LABEL if feedback else WRITE_LABEL, runtime.stream_writer
     )
-    brief = _brief(state)
+    language = state["language"]
+    brief = (
+        _brief(state)
+        + "\n\n"
+        + WRITE_CLOSING.format(code=language, name=LANGUAGE_NAMES[language])
+    )
     if feedback:
         brief += "\n\n" + RETRY_INSTRUCTIONS.format(defect=feedback)
     analysis = await ainvoke_structured(
@@ -39,7 +49,7 @@ async def write_analysis(
         Analysis,
         settings=WRITE_LLM_SETTINGS,
     )
-    return {"analysis": analysis}
+    return {"analysis": analysis.model_copy(update={"language": language})}
 
 
 def _brief(state: ForecastState) -> str:

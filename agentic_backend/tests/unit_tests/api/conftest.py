@@ -9,11 +9,9 @@ import httpx
 import jwt
 import pytest
 
-from agents.orchestrator.state import OrchestratorContext
 from api import quota as quota_module
 from api import rate_limit, routes, stream
 from api.app import app
-from models import OutlinePause
 
 CHARGE_DAY = date(2026, 10, 16)
 
@@ -39,7 +37,6 @@ def _client_with_token(token: str) -> httpx.AsyncClient:
 @pytest.fixture
 def client() -> httpx.AsyncClient:
     rate_limit._rate_limit_store.clear()
-    rate_limit._upload_store.clear()
     quota_module._refunded_units.clear()
     app.state.pool = None  # every test patches the threads helpers it needs
     app.state.thread_write_cutoff = None
@@ -74,16 +71,6 @@ def _owned_thread_with_quota_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
         return datetime(2026, 12, 11, tzinfo=timezone.utc)
 
     monkeypatch.setattr(stream, "find_owned_thread_created_at", created_at)
-
-    async def no_document(*args: Any, **kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(routes, "read_document_name", no_document)
-
-    async def no_context(*args: Any, **kwargs: Any) -> OrchestratorContext:
-        return OrchestratorContext()
-
-    monkeypatch.setattr(stream, "build_orchestrator_context", no_context)
 
 
 @dataclass
@@ -151,15 +138,17 @@ def _events(body: str) -> list[dict[str, Any]]:
 
 
 def _turn_stream(
-    destination: Any, *events: stream.StreamEvent, error: BaseException | None = None
+    destination: str | None,
+    *events: stream.StreamEvent,
+    error: BaseException | None = None,
 ) -> Callable[..., AsyncIterator[stream.StreamEvent]]:
-    """Build a fake `_astream_answer` for one turn: the counted frame, then
-    the case's events or a raise."""
+    """Build a fake `_astream_answer` for one turn: the charge a tool makes, then
+    the case's events or a raise. `None` is a one-unit research step."""
 
     async def turn(
-        graph: Any, graph_input: Any, thread_id: str, context: Any = None
+        graph: Any, graph_input: Any, thread_id: str, context: Any
     ) -> AsyncIterator[stream.StreamEvent]:
-        yield stream._Counted(destination=destination)
+        await context.charge(destination or "geopolitical")
         for event in events:
             yield event
         if error is not None:
@@ -170,14 +159,3 @@ def _turn_stream(
 
 def _progress_labels(events: list[dict[str, Any]]) -> list[str]:
     return [event["label"] for event in events if event["type"] == "progress"]
-
-
-def _pending_pause_stub(graph: Any, thread_id: str) -> OutlinePause:
-    """The pause frame `_turn_input` must find for a resume to proceed."""
-    return OutlinePause(
-        outline=["Section one"], notice="", revisions_used=0, revisions_allowed=3
-    )
-
-
-async def _pending_pause_async(graph: Any, thread_id: str) -> OutlinePause:
-    return _pending_pause_stub(graph, thread_id)

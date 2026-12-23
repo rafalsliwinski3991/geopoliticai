@@ -1,25 +1,20 @@
 import asyncio
-import importlib
 import json
 import os
 from collections.abc import AsyncIterator
-from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, date, datetime
-from pathlib import Path
-from unittest.mock import AsyncMock, call
+from typing import Any
 
 import httpx
 import pytest
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage
+from langchain_core.outputs import ChatGenerationChunk
 from starlette.types import Message
 
-from agents.expert import calculation
-from agents.expert.consts.sources import EXPERT_SOURCES
-from api import documents
+from agents.orchestrator.tools import ALL_TOOLS
+from agents.web_researcher.sources import NEWS_SOURCES
 from api.app import app
-from evals.helpers.graph import load_sources, replay_sources
 from loadtests.fakes import (
-    ANSWER_TEXT,
     CHAT_ANSWER,
     FakeChatModel,
     InMemoryWebDb,
@@ -36,9 +31,7 @@ from loadtests.turns import (
     mint_token,
     parse_frame,
 )
-from services.code_sandbox import CodeRun
 from services.page_reader import _extract_page
-from shared.errors import LLMInvocationError, SandboxUnavailableError
 
 POOL = None
 DAY = date(2026, 10, 27)
@@ -47,26 +40,26 @@ USERS = 6
 ROUNDS = 2
 
 
-def test_the_supervisor_fake_routes_a_research_query_to_the_expert() -> None:
-    """The research turn must reach `run_expert`, or the load never touches
+def test_the_orchestrator_fake_routes_a_research_query_to_the_expert() -> None:
+    """The research turn must reach the researcher, or the load never touches
     search, page extraction, or the quota charge."""
     # Arrange
-    supervisor = FakeChatModel().bind_tools([])
+    orchestrator = FakeChatModel().bind_tools(ALL_TOOLS)
 
     # Act
-    reply = supervisor.invoke([HumanMessage(RESEARCH_QUERY)])
+    reply = orchestrator.invoke([HumanMessage(RESEARCH_QUERY)])
 
     # Assert
-    assert [call["name"] for call in reply.tool_calls] == ["run_expert"]
+    assert [call["name"] for call in reply.tool_calls] == ["web_researcher"]
 
 
-def test_the_supervisor_fake_answers_small_talk_itself() -> None:
+def test_the_orchestrator_fake_answers_small_talk_itself() -> None:
     """A query without the research keyword is a free chat turn."""
     # Arrange
-    supervisor = FakeChatModel().bind_tools([])
+    orchestrator = FakeChatModel().bind_tools(ALL_TOOLS)
 
     # Act
-    reply = supervisor.invoke([HumanMessage("Hello there")])
+    reply = orchestrator.invoke([HumanMessage("Hello there")])
 
     # Assert
     assert (reply.text, reply.tool_calls) == (CHAT_ANSWER, [])
@@ -74,20 +67,20 @@ def test_the_supervisor_fake_answers_small_talk_itself() -> None:
 
 @pytest.mark.anyio
 async def test_a_streamed_routing_call_keeps_its_tool_call() -> None:
-    """Under `stream_mode="messages"` LangChain streams the supervisor's
+    """Under `stream_mode="messages"` LangChain streams the orchestrator's
     `ainvoke`; a fake that streamed only text would lose the call, and every
     research turn would fail as an empty chat answer."""
     # Arrange
-    supervisor = FakeChatModel().bind_tools([])
+    orchestrator = FakeChatModel().bind_tools(ALL_TOOLS)
     chunks = [
-        chunk async for chunk in supervisor.astream([HumanMessage(RESEARCH_QUERY)])
+        chunk async for chunk in orchestrator.astream([HumanMessage(RESEARCH_QUERY)])
     ]
 
     # Act
     merged = sum(chunks[1:], chunks[0])
 
     # Assert
-    assert [call["name"] for call in merged.tool_calls] == ["run_expert"]
+    assert [call["name"] for call in merged.tool_calls] == ["web_researcher"]
 
 
 @pytest.mark.anyio
@@ -102,7 +95,7 @@ async def test_the_fake_article_survives_extraction() -> None:
 
     # Assert
     assert page.text is not None
-    assert len(page.text) >= EXPERT_SOURCES.min_source_chars
+    assert len(page.text) >= NEWS_SOURCES.min_source_chars
 
 
 @pytest.mark.anyio
@@ -258,52 +251,35 @@ async def test_each_research_turn_charges_its_own_user_one_unit() -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    "outcome",
-    [None, "error", "timeout", "unavailable", "decision-error"],
-    ids=[
-        "research",
-        "corrected-calculation",
-        "refund",
-        "sandbox-unavailable",
-        "decision-error",
-    ],
-)
+@pytest.mark.anyio
 async def test_research_reaches_asgi_send_before_the_model_finishes(
-    monkeypatch: pytest.MonkeyPatch, outcome: str | None
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Answer chunks arrive before completion without leaking intermediate payloads."""
+    """The first answer chunk must reach the browser while the model is still writing."""
     # Arrange
-    answer_module = importlib.import_module("agents.expert.nodes.answer")
     release = asyncio.Event()
     waiting = asyncio.Event()
     frames: list[dict[str, object]] = []
-    code = "print(core + related)"
-    corrected = "print(3.5 + 1.5)"
     first = "The figure is "
     last = "21 [source](https://www.bbc.com/loadtest/0)."
-    query = RESEARCH_QUERY
-    replay: AbstractContextManager[None] = nullcontext()
-    if outcome == "error":
-        dataset = Path(__file__).parents[3] / "evals/datasets/expert_fixed.json"
-        case = next(
-            case["input"]
-            for case in json.loads(dataset.read_text())["cases"]
-            if case["name"] == "expert-summit-spending-disagreement"
-        )
-        recorded = load_sources(case["sources"])
-        replay = replay_sources(recorded)
-        query = f"Please research this in depth: {case['query']}"
-        last = f"5% [communiqué]({recorded[0].url})."
 
-    async def stream(system: str, prompt: str, **kwargs: object) -> AsyncIterator[str]:
-        if outcome == "error":
-            assert corrected in prompt and "5.0\\nPRIVATE_STDOUT" in prompt
-            assert code not in prompt and "PRIVATE_STDERR" not in prompt
-        yield first
+    scripted = FakeChatModel._astream
+
+    async def gated(
+        model: FakeChatModel, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> AsyncIterator[ChatGenerationChunk]:
+        """Hold the orchestrator's final answer between its two chunks."""
+        if (
+            "web_researcher" not in model.tool_names
+            or model._reply(messages).tool_calls
+        ):
+            async for chunk in scripted(model, messages, *args, **kwargs):
+                yield chunk
+            return
+        yield ChatGenerationChunk(message=AIMessageChunk(content=first))
         waiting.set()
         await release.wait()
-        yield last
+        yield ChatGenerationChunk(message=AIMessageChunk(content=last))
 
     async def send(message: Message) -> None:
         if message["type"] == "http.response.start":
@@ -325,7 +301,7 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
         raise AssertionError("Unexpected receive")
 
     token = mint_token(1, os.environ["JWT_SIGNING_KEY"])
-    body = [json.dumps({"query": query, "thread_id": "timed-expert"}).encode()]
+    body = [json.dumps({"query": RESEARCH_QUERY, "thread_id": "timed-expert"}).encode()]
     scope = {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.4"},
@@ -339,137 +315,17 @@ async def test_research_reaches_asgi_send_before_the_model_finishes(
             (b"content-type", b"application/json"),
         ],
     }
-    execute = AsyncMock()
-    if outcome is not None:
-        execute.return_value = CodeRun(
-            outcome, "PRIVATE_STDOUT", "PRIVATE_STDERR", 0, False, 1
-        )
-        decision = AsyncMock(return_value=calculation.CalculationDecision(code=code))
-        if outcome == "error":
-            execute.side_effect = [
-                execute.return_value,
-                CodeRun("ok", "5.0\nPRIVATE_STDOUT", "", 0, False, 1),
-            ]
-            decision.side_effect = [
-                decision.return_value,
-                calculation.CalculationRequest(code=corrected),
-            ]
-        elif outcome == "decision-error":
-            decision.side_effect = LLMInvocationError("Decision failed")
-        elif outcome == "unavailable":
-            execute.side_effect = SandboxUnavailableError("Sandbox unavailable")
-        monkeypatch.setattr(calculation, "ainvoke_structured", decision)
-    monkeypatch.setattr(calculation, "run_code", execute)
-    monkeypatch.setattr(answer_module, "astream_text", stream)
+    monkeypatch.setattr(FakeChatModel, "_astream", gated)
 
     # Act
-    with fake_backend(LatencyProfile()) as db, replay:
+    with fake_backend(LatencyProfile()) as db:
         async with asyncio.timeout(5):
             await app(scope, receive, send)
 
     # Assert
     assert sum(db.site_used.values()) == 1
-    expected_error = {"timeout": 502, "decision-error": 502, "unavailable": 503}.get(
-        outcome or ""
-    )
-    assert sum(db.used.values()) == (0 if expected_error is not None else 1)
-    assert [frame["label"] for frame in frames if frame.get("node") == "expert"] == (
-        ["Assessing sources..."]
-        + (["Calculating..."] if outcome in {"error", "timeout", "unavailable"} else [])
-    )
-    tokens = [str(frame["content"]) for frame in frames if frame["type"] == "token"]
-    if expected_error is not None:
-        assert tokens == []
-        assert frames[-1]["type"] == "error" and frames[-1]["status"] == expected_error
-    else:
-        assert release.is_set()
-        assert tokens == [first, last, f"\n\n---\n{ANSWER_TEXT}"]
-        assert frames[-1]["output"] == "".join(tokens)
-    assert not any(private in str(frames) for private in ("PRIVATE_", code, corrected))
-    if outcome is None:
-        execute.assert_not_awaited()
-    elif outcome == "error":
-        assert execute.await_args_list == [call(code), call(corrected)]
-        assert decision.await_count == 2
-        assert "3.5 percent" in decision.await_args_list[0].args[1][0].text
-    elif outcome == "decision-error":
-        execute.assert_not_awaited()
-        decision.assert_awaited_once()
-    else:
-        execute.assert_awaited_once_with(code)
-
-
-@pytest.mark.anyio
-async def test_document_page_citations_reach_http_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Page-range citations survive HTTP delivery while the document name stays private."""
-    # Arrange
-    retrieve = importlib.import_module("agents.document_handler.nodes.retrieve")
-    answer = importlib.import_module("agents.document_handler.nodes.answer")
-    embed = AsyncMock(return_value=[0.1])
-    search = AsyncMock(
-        return_value=[
-            {
-                "filename": "fees.pdf",
-                "index": 1,
-                "page_start": 7,
-                "page_end": 8,
-                "text": "The fee is 5%.",
-            }
-        ]
-    )
-    expected = "The fee is 5% [pp. 7–8]."
-
-    async def stream(system: str, prompt: str, **kwargs: object) -> AsyncIterator[str]:
-        assert "Cite as: [pp. 7–8]" in prompt
-        assert "fees.pdf" not in prompt
-        yield "The fee is 5% "
-        yield "[pp. 7–8]."
-
-    monkeypatch.setattr(retrieve, "embed_query", embed)
-    monkeypatch.setattr(answer, "astream_text", stream)
-    token = mint_token(1, os.environ["JWT_SIGNING_KEY"])
-
-    # Act
-    with fake_backend(LatencyProfile()) as db, monkeypatch.context() as patches:
-        patches.setattr(
-            documents, "read_document_name", AsyncMock(return_value="fees.pdf")
-        )
-        patches.setattr(documents, "_search_chunks", search)
-        async with _asgi_client() as client:
-            response = await client.post(
-                STREAM_PATH,
-                json={"query": "What is the fee?", "thread_id": "document-1"},
-                headers={"Authorization": f"Bearer {token}"},
-            )
-
-    # Assert
-    assert response.status_code == 200
-    frames = [
-        frame for line in response.text.splitlines() if (frame := parse_frame(line))
-    ]
-    assert [frame["content"] for frame in frames if frame["type"] == "token"] == [
-        "The fee is 5% ",
-        "[pp. 7–8].",
-    ]
-    assert frames[-1]["type"] == "result" and frames[-1]["output"] == expected
     assert sum(db.used.values()) == 1
-    search.assert_awaited_once()
-
-
-@pytest.mark.anyio
-async def test_a_thread_read_on_the_fakes_has_no_document() -> None:
-    """The fake backend has no chunk table; the thread read must not reach the real pool."""
-    # Arrange
-    token = mint_token(1, os.environ["JWT_SIGNING_KEY"])
-    headers = {"Authorization": f"Bearer {token}"}
-
-    # Act
-    with fake_backend(LatencyProfile()) as db:
-        await db.claim_thread(POOL, thread_id="load-1", user_id=1, title="first")
-        async with _asgi_client() as client:
-            response = await client.get(f"{THREADS_PATH}/load-1", headers=headers)
-
-    # Assert
-    assert response.json()["document"] is None
+    tokens = [str(frame["content"]) for frame in frames if frame["type"] == "token"]
+    assert release.is_set()
+    assert tokens == [first, last]
+    assert frames[-1]["output"] == "".join(tokens)

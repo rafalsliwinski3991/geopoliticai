@@ -8,11 +8,11 @@ import {
 } from "./api/threads";
 import { mintThreadId, loadThreadId, storeThreadId, useConversation } from "./hooks/useConversation";
 import { Composer } from "./components/Composer";
-import { MessageView, OutlineCard } from "./components/MessageView";
+import { MessageView } from "./components/MessageView";
 import { Sidebar } from "./components/Sidebar";
 
 const WELCOME_INTRO =
-  "I am PoliticalAgent, a geopolitical research assistant. I can research questions at the level of detail you request, make Delphi council forecasts, and write structured reports from our conversation.";
+  "I am PoliticalAgent, a geopolitical research assistant. I can research questions at the level of detail you request and make Delphi council forecasts.";
 const WELCOME_POLISH_NOTE = "Możesz rozmawiać ze mną po angielsku lub po polsku.";
 
 type AuthState = "checking" | "ready" | "sign-in" | "error";
@@ -22,17 +22,11 @@ export default function App() {
   const [attempt, setAttempt] = useState(0);
   const {
     messages,
-    paused,
-    outline,
     progress,
     isLoading,
-    document: attachedDocument,
-    uploading,
     send,
     reset,
     restore,
-    attachDocument,
-    detachDocument,
   } = useConversation();
   // The thread list loads alongside authentication; it fails soft — a sidebar
   // that cannot load must never block an ongoing conversation.
@@ -142,7 +136,7 @@ export default function App() {
                 // fresh id for an intentionally empty conversation, and
                 // replaying the old transcript would undo the reset.
                 if (loadThreadId() !== storedId) return;
-                restore(storedId, stored.messages, stored.document);
+                restore(storedId, stored.messages);
               })
               .catch(() => {
                 // The listing advertised the thread but the read failed (a
@@ -184,7 +178,7 @@ export default function App() {
       readThread(threadId)
         .then((stored) => {
           if (requested !== openRequestRef.current) return;
-          restore(threadId, stored.messages, stored.document);
+          restore(threadId, stored.messages);
           const summary = threads.find((thread) => thread.id === threadId) ?? null;
           setActiveThread(summary);
         })
@@ -293,7 +287,7 @@ export default function App() {
         </div>
         <div className="scroll">
           <section aria-label="Conversation" className="conv">
-            {messages.length === 0 && !paused && (
+            {messages.length === 0 && (
               <div className="row">
                 <div className="say">
                   <span className="who">PoliticalAgent</span>
@@ -320,17 +314,11 @@ export default function App() {
                 </div>
               </div>
             )}
-            {paused && <OutlineCard outline={outline} />}
           </section>
         </div>
         <Composer
           busy={isLoading}
-          uploading={uploading}
-          paused={paused}
-          document={attachedDocument}
           onSend={handleSend}
-          onAttach={(file) => void attachDocument(file)}
-          onDetach={() => void detachDocument()}
         />
       </main>
     </div>

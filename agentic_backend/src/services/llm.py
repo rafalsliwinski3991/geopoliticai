@@ -1,121 +1,65 @@
-"""OpenAI boundary: one streamed plain-text chain and one structured call."""
+"""Model boundary: every model call goes through OpenRouter."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
-from typing import TypeVar
+from collections.abc import Sequence
+from typing import Any, TypeVar
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from langchain_core.runnables import RunnableConfig
-from langchain_openai import ChatOpenAI
+from langchain_core.messages import BaseMessage, SystemMessage
+from langchain_core.utils.function_calling import convert_to_json_schema
+from langchain_openrouter import ChatOpenRouter
 from langgraph.constants import TAG_NOSTREAM
-from pydantic import BaseModel
+from opentelemetry import trace
+from pydantic import BaseModel, ValidationError
 
-from shared.config import DEFAULT_LLM_SETTINGS, LLMSettings
+from shared.config import LOG_THREAD_ID, LLMSettings
 from shared.errors import LLMInvocationError
 
-DEFAULT_MAX_RETRIES = 2
-EMPTY_ANSWER_MESSAGE = "Model returned an empty answer."
+# `ChatOpenRouter` counts `max_retries` in 150-second windows of retrying, not in
+# attempts.
+RETRY_WINDOWS = 1
+# The `finish_reason`s OpenRouter gives a reply the model did not finish.
+CUT_OFF_REASONS = frozenset({"length", "error", "content_filter"})
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
 
-def _build_client(settings: LLMSettings) -> ChatOpenAI:
-    """Return the configured streaming chat client."""
-    return ChatOpenAI(
+def build_openrouter_model(
+    settings: LLMSettings, *, user_facing: bool = False
+) -> ChatOpenRouter:
+    """Return an OpenRouter chat model.
+
+    `ChatOpenRouter` rather than `ChatOpenAI` with a base URL, which drops the
+    provider's cache-write count (probed 2026-12-23). Its timeout is in
+    milliseconds. Only a `user_facing` model's tokens reach a
+    `stream_mode="messages"` consumer; every other is tagged `TAG_NOSTREAM`.
+    Inside a request, the thread id is the `session_id`, which keeps the
+    conversation on the provider that holds its cached prompts.
+    """
+    return ChatOpenRouter(
         model=settings.model,
         temperature=settings.temperature,
         max_completion_tokens=settings.max_output_tokens,
-        timeout=settings.timeout_seconds,
-        max_retries=DEFAULT_MAX_RETRIES,
-        streaming=True,
-        reasoning_effort=settings.reasoning_effort,
+        timeout=int(settings.timeout_seconds * 1000),
+        max_retries=RETRY_WINDOWS,
+        reasoning={"effort": settings.reasoning_effort}
+        if settings.reasoning_effort
+        else None,
+        tags=[] if user_facing else [TAG_NOSTREAM],
+        session_id=LOG_THREAD_ID.get(),
     )
 
 
-def _build_structured_client(
-    settings: LLMSettings, *, use_responses_api: bool | None = None
-) -> ChatOpenAI:
-    """Return a non-streaming client for one structured-output call.
+def require_finished(reply: BaseMessage) -> None:
+    """Raise when the provider cut `reply` off, and record why on the caller's span.
 
-    `streaming=True` would make even `ainvoke` stream internally, which puts
-    the router's own tool-call chunks into any `stream_mode="messages"`
-    consumer. This call is never the user's answer, so it never streams.
+    A cut-off reply arrives as a normal one, even when the provider failed
+    halfway through the stream; only its `finish_reason` tells.
     """
-    return ChatOpenAI(
-        model=settings.model,
-        temperature=settings.temperature,
-        max_completion_tokens=settings.max_output_tokens,
-        timeout=settings.timeout_seconds,
-        max_retries=DEFAULT_MAX_RETRIES,
-        streaming=False,
-        reasoning_effort=settings.reasoning_effort,
-        use_responses_api=use_responses_api,
-        store=False if use_responses_api else None,
-        include=["reasoning.encrypted_content"] if use_responses_api else None,
-    )
-
-
-def build_chat_model(settings: LLMSettings) -> ChatOpenAI:
-    """Return a non-streaming client for an agent that drives its own tool loop.
-
-    Public because `deepagents.create_deep_agent` takes the model object itself
-    rather than a call through this module. Non-streaming for the same reason
-    as `_build_structured_client`: none of these calls is the user's answer.
-    """
-    # GPT-5.4 mini rejects tools with active reasoning on Chat Completions.
-    # Keep tool loops stateless and replay encrypted reasoning with tool results.
-    needs_responses = (
-        settings.model == "gpt-5.4-mini" or settings.model.startswith("gpt-5.4-mini-")
-    ) and settings.reasoning_effort not in (None, "none")
-    return _build_structured_client(
-        settings, use_responses_api=True if needs_responses else None
-    )
-
-
-async def astream_messages(
-    system_prompt: str,
-    messages: Sequence[BaseMessage],
-    *,
-    config: RunnableConfig | None = None,
-    settings: LLMSettings = DEFAULT_LLM_SETTINGS,
-) -> AsyncIterator[str]:
-    """Stream plain-text chunks for a system prompt plus a message history."""
-    payload = [SystemMessage(system_prompt), *messages]
-    try:
-        async for chunk in _build_client(settings).astream(payload, config=config):
-            content = chunk.content
-            if isinstance(content, str) and content:
-                yield content
-    except Exception as exc:  # noqa: BLE001 - single provider boundary
-        raise LLMInvocationError("Model call failed.") from exc
-
-
-async def astream_text(
-    system_prompt: str,
-    human_prompt: str,
-    *,
-    config: RunnableConfig | None = None,
-    settings: LLMSettings = DEFAULT_LLM_SETTINGS,
-) -> AsyncIterator[str]:
-    """Stream plain-text chunks for one system/human prompt pair."""
-    async for chunk in astream_messages(
-        system_prompt,
-        [HumanMessage(human_prompt)],
-        config=config,
-        settings=settings,
-    ):
-        yield chunk
-
-
-async def collect_text(
-    chunks: AsyncIterator[str], *, empty_message: str = EMPTY_ANSWER_MESSAGE
-) -> str:
-    """Return a streamed answer joined and stripped; raise when nothing is left."""
-    text = "".join([chunk async for chunk in chunks]).strip()
-    if not text:
-        raise LLMInvocationError(empty_message)
-    return text
+    reason = reply.response_metadata.get("finish_reason")
+    if reason in CUT_OFF_REASONS:
+        trace.get_current_span().set_attribute("model.cut_off", reason)
+        raise LLMInvocationError(f"The model's reply was cut off ({reason}).")
 
 
 async def ainvoke_structured(
@@ -123,26 +67,32 @@ async def ainvoke_structured(
     messages: Sequence[BaseMessage],
     schema: type[SchemaT],
     *,
-    config: RunnableConfig | None = None,
-    settings: LLMSettings = DEFAULT_LLM_SETTINGS,
+    settings: LLMSettings,
 ) -> SchemaT:
-    """Return one schema-validated object from a non-streamed model call.
-
-    Tagged `TAG_NOSTREAM`, so `astream(stream_mode="messages")` never
-    registers this call: routing is the app's own reasoning, not the user's
-    answer. Verified against langgraph 1.0.1 —
-    `langgraph/pregel/_messages.py` skips registration for a tagged run.
-    """
+    """Return one schema-validated object from a model call that is never streamed."""
     payload = [SystemMessage(system_prompt), *messages]
+    # `ChatOpenRouter` leaves nested objects open even with `strict=True`, which
+    # OpenAI refuses, so the schema is closed here (probed 2026-12-23).
     chain = (
-        _build_structured_client(settings)
-        .with_structured_output(schema, method="json_schema", strict=True)
+        build_openrouter_model(settings)
+        .with_structured_output(
+            convert_to_json_schema(schema, strict=True),
+            method="json_schema",
+            strict=True,
+            include_raw=True,
+        )
         .with_config(tags=[TAG_NOSTREAM])
     )
     try:
-        result = await chain.ainvoke(payload, config=config)
+        reply: Any = await chain.ainvoke(payload)
+        # Before validating: LangChain's parser closes truncated JSON.
+        require_finished(reply["raw"])
+        return schema.model_validate(reply["parsed"])
+    except LLMInvocationError:
+        raise
+    except ValidationError as exc:
+        raise LLMInvocationError(
+            "Structured model call returned no usable object."
+        ) from exc
     except Exception as exc:  # noqa: BLE001 - single provider boundary
         raise LLMInvocationError("Structured model call failed.") from exc
-    if not isinstance(result, schema):
-        raise LLMInvocationError("Structured model call returned no usable object.")
-    return result

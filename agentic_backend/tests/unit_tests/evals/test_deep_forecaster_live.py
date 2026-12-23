@@ -1,8 +1,8 @@
 """Unit tests for `evals.deep_forecaster_live`.
 
-The live eval never runs here: every test feeds `build_graph` a fake whose
-`astream` is a scripted generator, so no Brave search, page read, or model
-call happens.
+The live eval never runs here: research is faked and every test feeds
+`build_graph` a fake whose `astream` is a scripted generator, so no Brave
+search, page read, or model call happens.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from agents.deep_forecaster.consts.editorial import WORDS
 from agents.deep_forecaster.council.members import QuorumError
 from agents.deep_forecaster.models import Ballot, Claim, EvidenceRef, Stance, Vote
 from agents.deep_forecaster.state import ClaimTally
+from agents.web_researcher.state import Research
 from evals.deep_forecaster_live import (
     forecast_output,
     run_deep_forecaster_live,
@@ -29,9 +30,20 @@ from models import Source
 
 QUERY = "Forecast if Russia will attack Poland?"
 WALL_SECONDS = 0.05
-# Expanding on the gap script: the run starts its clock at 8; the steps' ends
-# fall at 10 (write_analysis), 12 (verify) and 17 (the rewrite).
-MONOTONICS = [8.0, 10.0, 12.0, 17.0]
+# The run starts at 0 and research ends at 6; the steps are timed from 8 and end
+# at 10 (write_analysis), 12 (verify) and 17 (the rewrite).
+MONOTONICS = [0.0, 6.0, 8.0, 10.0, 12.0, 17.0]
+
+
+@pytest.fixture(autouse=True)
+def _faked_research(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The eval researches before it forecasts; no test may search for real."""
+
+    async def research_web(question: str, source_list: str, writer: Any) -> Research:
+        page = Source(title="t", url="https://news.example/one", text="text")
+        return Research([page], "", searches=1, failed_searches=0, timed_out=False)
+
+    monkeypatch.setattr("agents.web_researcher.graph.research_web", research_web)
 
 
 def _ballot(stances: list[Stance]) -> Ballot:
@@ -94,7 +106,7 @@ def _state() -> dict[str, Any]:
 async def test_a_failed_forecast_becomes_a_report_row() -> None:
     # Arrange
     fake_graph = _GraphThatFailsOnStream(
-        updates=[{"research": {"sources": []}}],
+        updates=[{"draft_claims": {}}],
         error=QuorumError("round 1 ended below quorum", outside=False),
     )
     with (
@@ -106,7 +118,7 @@ async def test_a_failed_forecast_becomes_a_report_row() -> None:
     assert output["finished"] is False
     assert output["side"] == "ours"
     assert output["cause"].startswith("QuorumError:")
-    assert "research" in output["step_seconds"]
+    assert set(output["step_seconds"]) == {"research", "draft_claims"}
 
 
 @pytest.mark.anyio
@@ -235,8 +247,7 @@ async def test_step_times_add_the_writers_rewrite() -> None:
     with (
         patch("agents.deep_forecaster.graph.build_graph", return_value=fake_graph),
         # Extra ticks (asyncio housekeeping) hold the last value, so an
-        # unexpected call cannot shift the gaps; the 4 scripted ticks give
-        # started=8 s and step ends at 10, 12 and 17 s.
+        # unexpected call cannot shift the gaps.
         patch("agents.capped_run.run_under_time_limits", immediate),
         patch(
             "evals.deep_forecaster_live.time.monotonic",
@@ -246,4 +257,8 @@ async def test_step_times_add_the_writers_rewrite() -> None:
         # Act
         output = await run_deep_forecaster_live({"query": QUERY})
     # Assert: one `write_analysis` entry holding both gaps (2 s + 5 s, by hand).
-    assert output["step_seconds"] == {"write_analysis": 7.0, "verify": 2.0}
+    assert output["step_seconds"] == {
+        "research": 6.0,
+        "write_analysis": 7.0,
+        "verify": 2.0,
+    }

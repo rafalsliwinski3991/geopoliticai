@@ -6,7 +6,7 @@
 {% block content %}
   <section class="intro">
     <h1>Privacy notice</h1>
-    <p>Last updated 3 November 2026.</p>
+    <p>Last updated 23 December 2026.</p>
   </section>
 
   <section class="section">
@@ -19,8 +19,8 @@
     <h2>What we process and why</h2>
     <ul>
       <li><strong>Account</strong>: your email address and a hashed password, to create and secure your account and send verification and password-reset emails (GDPR Art. 6(1)(b), contract).</li>
-      <li><strong>Questions and answers</strong>: what you type into the chat, the answers, the reports, and the sources read, stored in your conversation threads so you can return to them (Art. 6(1)(b)).</li>
-      <li><strong>Uploaded documents</strong>: if you attach a PDF or text file to a conversation, the text extracted from it and a numeric embedding of each part of that text, so the chat can answer your questions from it (Art. 6(1)(b)). The original file is not kept. The excerpts used for an answer and your questions about them also appear in the technical traces below.</li>
+      <li><strong>Questions and answers</strong>: what you type into the chat, the answers, and the sources read, stored in your conversation threads so you can return to them (Art. 6(1)(b)).</li>
+      <li><strong>Earlier uploaded documents</strong>: We no longer accept file uploads. The text and embeddings stored from earlier uploads are deleted with the release that removed the feature. Excerpts used in earlier answers may still appear in the technical traces below.</li>
       <li><strong>Daily usage count</strong>: how many research turns you used today, to enforce the free daily limit (Art. 6(1)(b)).</li>
       <li><strong>Technical traces</strong>: a record of each conversation turn (your message, the sources read, the answer) kept on our server to find and fix errors (Art. 6(1)(f), legitimate interest in a working service). Traces carry your user id.</li>
       <li><strong>Legacy video notes</strong>: forecasts previously sent Google (Gemini API) a public video address and a short question derived from your request. We kept the resulting notes and short question to avoid processing the same video twice for the same question (Art. 6(1)(f), legitimate interest in a working service). Those records were not linked to your account or conversation. We no longer create video notes.</li>
@@ -39,20 +39,19 @@
   <section class="section">
     <h2>Who receives data</h2>
     <ul>
-      <li><strong>OpenAI</strong> (language model provider) receives your message, the earlier messages of the same conversation, and the text of the sources read, to write the answer. When you attach a document, OpenAI also receives its whole text, to compute the embeddings, and the excerpts of it that answer each question. Data may be processed in the United States.</li>
-      <li><strong>OpenRouter</strong> (model routing service, United States) receives, only when you ask for a forecast, the forecast's question — which for a follow-up message may include context rewritten from the earlier messages of the conversation — the claims being voted on, and the passages quoted for them from the sources read, and passes them to the providers of the AI models on the forecasting council: free models, and a paid model in place of a free one that fails to answer. Those providers may be located outside the EEA and the United States and may log these inputs, and the free models' providers may use them to improve their models.</li>
-      <li><strong>Brave Software</strong> (search provider) receives the text of your question, shortened if long, together with the list of sites to search. Data may be processed in the United States.</li>
+      <li><strong>OpenRouter</strong> (model routing service, United States) receives every message you send, the earlier messages of the same conversation, and the text of the sources read, and passes them to the providers of the AI models that research and write the answer (OpenAI's GPT models). When you ask for a forecast, the forecast's question, the claims being voted on, and the passages quoted for them from the sources also go to the providers of the seven models on the forecasting council (from OpenAI, Google, Anthropic, Z.ai, DeepSeek, Alibaba and Moonshot). Those providers may be located outside the EEA and the United States and may log these inputs.</li>
+      <li><strong>Brave Software</strong> (search provider) receives search queries written from your question. Data may be processed in the United States.</li>
       <li><strong>OVHcloud</strong> hosts the server, stores off-site backups in its Paris region, and delivers our email.</li>
     </ul>
     <p>Transfers outside the EEA rely on the EU–US Data Privacy Framework where the recipient is certified, and otherwise on the European Commission's Standard Contractual Clauses.</p>
-    <p>For the providers behind OpenRouter's models we cannot confirm either safeguard. If you do not accept that, do not ask for a forecast; no other question sends them anything.</p>
+    <p>For the providers behind OpenRouter's models we cannot confirm either safeguard. Every message you send in the chat reaches them, so if you do not accept that, do not use the chat.</p>
   </section>
 
   <section class="section">
     <h2>How long we keep it</h2>
     <ul>
       <li>Your account, conversation threads and usage counts: until your account is deleted. To delete your account and every conversation in it, email us.</li>
-      <li>Uploaded documents: until you remove the file from the conversation, delete the conversation, or your account is deleted. Copies in database backups remain until they are replaced (see below).</li>
+      <li>Earlier uploaded documents: copies in database backups remain until they are replaced (see below).</li>
       <li>Database backups: off-site copies are deleted after 14 days. A copy is also taken on the server before each software release, and the copies of the five most recent releases are kept; data you deleted can remain in these copies until they are replaced.</li>
       <li>Technical traces: until they are cleared manually. Tell us the date and wording of a question if you want its trace removed.</li>
       <li>Legacy video notes: 30 days after they were written, and then until the database backups that contain them are replaced (see above). Because they are not linked to accounts, deleting your account does not delete them; tell us the date and wording of a forecast if you want its notes removed sooner.</li>

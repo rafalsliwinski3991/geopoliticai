@@ -1,47 +1,53 @@
-"""Specialist tool: deep forecaster Delphi prediction."""
+"""Tool: the Delphi council's forecast on the stored forecasters' pages."""
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
-from langgraph.prebuilt import ToolRuntime
 from langgraph.types import Command
 
 from agents.deep_forecaster import forecast
-from agents.orchestrator.state import OrchestratorState
+from agents.deep_forecaster.state import ResearchOutcome
+from agents.orchestrator.tools.reply import (
+    Runtime,
+    build_reply,
+    charge,
+    record_call,
+    refuse_specialist,
+)
+from agents.orchestrator.turn import ANSWERED, RESEARCHED, find_noted
+from shared.errors import LLMInvocationError
+
+NAME = "deep_forecaster"
 
 
 @tool
-async def run_deep_forecaster(
+async def deep_forecaster(
     question: str,
     asked_with: Literal["forecast", "predict", "probability", "odds", "delphi"],
-    runtime: ToolRuntime[Any, OrchestratorState],
+    language: Literal["en", "pl"],
+    runtime: Runtime,
 ) -> Command[Any]:
-    """Generate a Delphi forecast, only when the user explicitly asks for a forecast or prediction; a bare question about the future is not such a request.
+    """Run a Delphi forecast, only when the user explicitly asks for a forecast or prediction; a bare question about the future is not such a request.
+
+    Call `web_researcher` with `sources="forecasters"` first, unless the stored
+    pages already cover the question.
 
     Args:
-        question: The user's question, with elided references resolved and nothing added.
-        asked_with: The keyword for the word the user's latest message itself uses (a Polish word such as prognoza counts as forecast). If it contains none of them, call run_expert instead.
+        question: The user's question, with elided references resolved and nothing added, in the user's language.
+        asked_with: The keyword for the word the user's latest message itself uses (a Polish word such as prognoza counts as forecast). If it contains none of them, use the expert instead.
+        language: The language of the user's latest message: `pl` for Polish, `en` for English.
     """
-    answer = await forecast(question)
-    runtime.stream_writer({"type": "notice", "text": answer})
-
-    updated_forecasts = [
-        *(runtime.state.get("forecast_data") or []),
-        {"question": question, "summary": answer},
-    ]
-
-    return Command(
-        update={
-            "forecast_data": updated_forecasts,
-            "messages": [
-                ToolMessage(
-                    content=f"Delphi forecast on '{question}' completed.",
-                    tool_call_id=runtime.tool_call_id or "",
-                    artifact={"text": answer},
-                )
-            ],
-        }
-    )
+    if not question.strip():
+        raise LLMInvocationError("Model returned a tool call with no query.")
+    pages = runtime.state.get("forecaster_pages", [])
+    if refusal := refuse_specialist(runtime, NAME, "forecasters", pages):
+        return refusal
+    reused = "forecasters" not in find_noted(runtime.state["messages"], RESEARCHED)
+    if reused:
+        await charge(runtime, "forecast")
+    research = ResearchOutcome(**runtime.state["forecaster_research"])
+    answer = await forecast(question, pages, research, language)
+    record_call(NAME, "answered", pages=len(pages), reused_pages=reused)
+    return build_reply(runtime, NAME, answer, artifact={ANSWERED: NAME})

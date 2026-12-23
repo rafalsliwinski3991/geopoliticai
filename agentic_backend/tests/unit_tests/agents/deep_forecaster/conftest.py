@@ -30,12 +30,10 @@ from agents.deep_forecaster.state import (
     ForecastRun,
     ForecastState,
     ResearchOutcome,
-    ResearchRun,
 )
 from models import Source
 
 graph_module: Any = importlib.import_module("agents.deep_forecaster.graph")
-research_module: Any = importlib.import_module("agents.deep_forecaster.nodes.research")
 draft_claims_module: Any = importlib.import_module(
     "agents.deep_forecaster.nodes.draft_claims"
 )
@@ -209,6 +207,7 @@ def state(
     )
     return ForecastState(
         question="Will it happen?",
+        language="en",
         sources=sources(),
         research=research or ResearchOutcome(2, 0, False),
         claims=claims_list,
@@ -392,7 +391,7 @@ class ScriptedDrafter:
 class ForecastRig:
     """The real forecast graph, with one fake at each of its four seams.
 
-    The defaults run a clean forecast: research reads `sources()` in two
+    The defaults run a clean forecast: it is handed `sources()` from two
     searches, the drafter returns `claims()`, all seven seats vote
     `ballot(["for", "unsure"])` in both rounds, and the writer returns
     `passing_analysis()` once. A test changes one field to break one seam,
@@ -402,7 +401,6 @@ class ForecastRig:
     sources: list[Source] = field(default_factory=sources)
     searches: int = 2
     failed_searches: int = 0
-    research_error: BaseException | None = None
     drafted: Any = field(default_factory=claims)  # list[Claim], an exception, or HANG
     # Member number -> reply, per round; a member missing here votes the default.
     # A list is that member's answers in order within the round: its first
@@ -418,29 +416,16 @@ class ForecastRig:
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(graph_module, "ForecastRun", PinnedRun)
-        monkeypatch.setattr(research_module, "build_research_agent", self._agent)
         monkeypatch.setattr(draft_claims_module, "ainvoke_structured", self._draft)
         monkeypatch.setattr(council_module, "member_model", self._member)
         monkeypatch.setattr(write_analysis_module, "ainvoke_structured", self._write)
 
     async def run(self) -> str:
-        answer: str = await graph_module.forecast("Will it happen?")
+        research = ResearchOutcome(self.searches, self.failed_searches, False)
+        answer: str = await graph_module.forecast(
+            "Will it happen?", self.sources, research, "en"
+        )
         return answer
-
-    def _agent(self, run: ResearchRun) -> Any:
-        rig = self
-
-        class Agent:
-            async def ainvoke(self, agent_input: Any, *, config: Any = None) -> Any:
-                if rig.research_error is not None:
-                    raise rig.research_error
-                run.searches = rig.searches
-                run.failed_searches = rig.failed_searches
-                for source in rig.sources:
-                    run.sources[source.url] = source
-                return {"messages": []}
-
-        return Agent()
 
     async def _draft(
         self, system: str, messages: Any, schema: Any, **kwargs: Any

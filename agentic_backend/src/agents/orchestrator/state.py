@@ -1,44 +1,44 @@
-"""The orchestrator agent's conversation state."""
+"""The orchestrator agent's conversation state and per-turn context."""
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Any
 
-from langchain_core.messages import AnyMessage, HumanMessage
-from langgraph.graph.message import add_messages
-from pydantic.json_schema import SkipJsonSchema
-from typing_extensions import NotRequired, TypedDict
+from langchain.agents import AgentState
+from langchain_core.messages import HumanMessage
+from typing_extensions import NotRequired
 
-from agents.document_handler import DocumentSearch
+from models import Source
 from shared.text import squash_whitespace
 
-Destination = Literal["geopolitical", "deep", "forecast", "other", "report", "document"]
+# Takes the research destination ("geopolitical" or "forecast"), and raises when
+# the user or the site has no room for it.
+ChargeTurn = Callable[[str], Awaitable[None]]
 
 
-@dataclass(frozen=True)
-class OrchestratorContext:
-    """What a run needs that is not graph state: the thread's document, if any."""
+class OrchestratorState(AgentState[Any]):
+    """One conversation: its messages and the latest pages read per source list.
 
-    filename: str | None = None
-    search_document: Annotated[DocumentSearch | None, SkipJsonSchema()] = None
-
-
-class OrchestratorState(TypedDict):
-    """The orchestrator's conversation state.
-
-    The specialist tools write their synthesis and forecasts into dedicated
-    channels beside the messages; the reporter reads them to know whether any
-    researched material exists.
+    Only the latest pages of each list are kept; a new search replaces them.
     """
 
-    messages: Annotated[list[AnyMessage], add_messages]
-    destination: NotRequired[Destination]
-    expert_synthesis: NotRequired[list[str]]
-    forecast_data: NotRequired[list[dict[str, Any]]]
+    news_pages: NotRequired[list[Source]]
+    forecaster_pages: NotRequired[list[Source]]
+    # How the search behind `forecaster_pages` went, as `ResearchOutcome`'s
+    # fields in a plain dict: the checkpoint serializer refuses unlisted types.
+    forecaster_research: NotRequired[dict[str, Any]]
 
 
-def build_initial_orchestrator_state(query: str) -> OrchestratorState:
+@dataclass
+class OrchestratorContext:
+    """One turn's run context. Without `charge` (Studio, evals) nothing is counted."""
+
+    charge: ChargeTurn | None = None
+
+
+def build_initial_orchestrator_state(query: str) -> dict[str, Any]:
     """Return the input for one turn: exactly one new human message.
 
     The `add_messages` reducer appends this to whatever the checkpointer

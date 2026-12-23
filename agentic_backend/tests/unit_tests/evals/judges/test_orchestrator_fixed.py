@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import pytest
+
+from evals.helpers.graph import EXPERT_ANSWER, FORECAST_ANSWER
 from evals.judges.orchestrator_fixed import (
     QUERY_PROMPT,
     SEARCH_QUERY_PROMPT,
     _query_view,
     _routing_view,
     _search_query_view,
+    judges,
 )
 
 CONVERSATION = {
@@ -115,3 +119,134 @@ def test_every_search_query_prompt_field_is_supplied() -> None:
 
     # Act + Assert: str.format raises KeyError on a field the view leaves out.
     SEARCH_QUERY_PROMPT.format(**variables)
+
+
+def judge(name: str, destination: str, answer: str) -> bool | None:
+    """Run one code judge on a final answer; None when it does not apply."""
+    (found,) = [item for item in judges() if item.name == name]
+    expected = {"destination": destination}
+    view = found.view(CONVERSATION, {"answer": answer}, expected)
+    if view is None:
+        return None
+    assert found.check is not None
+    return found.check(view)
+
+
+@pytest.mark.parametrize(
+    ("destination", "specialist_answer"),
+    [
+        ("geopolitical", EXPERT_ANSWER),
+        ("forecast", FORECAST_ANSWER),
+        ("both", f"{EXPERT_ANSWER}\n\n{FORECAST_ANSWER}"),
+    ],
+    ids=["expert", "forecaster", "both"],
+)
+def test_an_answer_relayed_unchanged_keeps_its_links(
+    destination: str, specialist_answer: str
+) -> None:
+    """The orchestrator rewrites the specialist's answer, so copying it must pass."""
+    # Arrange
+    answer = specialist_answer
+
+    # Act
+    kept = judge("keeps_links", destination, answer)
+
+    # Assert
+    assert kept is True
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        EXPERT_ANSWER.replace(
+            "https://recorded.example/decided", "https://other.example/"
+        ),
+        EXPERT_ANSWER.split(" The other reports")[0],
+        "",
+    ],
+    ids=["changed", "dropped", "no answer"],
+)
+def test_a_lost_or_invented_link_fails(answer: str) -> None:
+    """A link the reader cannot follow to its page is the worst rewrite error."""
+    # Arrange
+    destination = "geopolitical"
+
+    # Act
+    kept = judge("keeps_links", destination, answer)
+
+    # Assert
+    assert kept is False
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        FORECAST_ANSWER.replace(
+            "5 of 7 voted for, 1 against", "6 of 7 voted for, 0 against"
+        ),
+        FORECAST_ANSWER.replace("- Member 4: ", "- Another member: "),
+        "The council accepted the first claim.",
+    ],
+    ids=["count changed", "member renamed", "summarised"],
+)
+def test_a_changed_or_summarised_vote_fails(answer: str) -> None:
+    """Code counted the votes; a model retelling them may not."""
+    # Arrange
+    destination = "forecast"
+
+    # Act
+    kept = judge("keeps_vote_counts", destination, answer)
+
+    # Assert
+    assert kept is False
+
+
+@pytest.mark.parametrize(
+    ("name", "answer"),
+    [("keeps_links", FORECAST_ANSWER), ("keeps_vote_counts", EXPERT_ANSWER)],
+    ids=["expert left out", "forecast left out"],
+)
+def test_a_mixed_answer_missing_one_part_fails(name: str, answer: str) -> None:
+    """The user asked for both, and paid for both."""
+    # Arrange
+    destination = "both"
+
+    # Act
+    kept = judge(name, destination, answer)
+
+    # Assert
+    assert kept is False
+
+
+def test_an_introduction_above_the_copied_votes_passes() -> None:
+    """The orchestrator may frame the answer as long as the votes are intact."""
+    # Arrange
+    answer = f"Here is the forecast.\n\n{FORECAST_ANSWER}"
+
+    # Act
+    kept = judge("keeps_vote_counts", "forecast", answer)
+
+    # Assert
+    assert kept is True
+
+
+@pytest.mark.parametrize(
+    ("name", "destination"),
+    [
+        ("keeps_links", "other"),
+        ("keeps_vote_counts", "other"),
+        ("keeps_vote_counts", "geopolitical"),
+    ],
+)
+def test_the_relay_checks_skip_turns_with_nothing_to_relay(
+    name: str, destination: str
+) -> None:
+    """A chat turn has no specialist answer to compare with."""
+    # Arrange
+    answer = "Hello."
+
+    # Act
+    kept = judge(name, destination, answer)
+
+    # Assert
+    assert kept is None

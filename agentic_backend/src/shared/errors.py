@@ -34,29 +34,8 @@ class LLMInvocationError(PipelineError):
     status: ClassVar[int] = 502
 
 
-class CalculationFailedError(PipelineError):
-    """A sandbox job did not produce the calculation needed for the answer."""
-
-    status: ClassVar[int] = 502
-
-    def __init__(self) -> None:
-        """Report a job failure without exposing sandbox details."""
-        super().__init__("The calculation could not be completed.")
-
-
-class ReportNotPendingError(PipelineError):
-    """A resume arrived for a thread with no report awaiting a decision.
-
-    Probe finding: `Command(resume=...)` on an un-paused thread emits nothing at
-    all, which the empty-output branch would report as `502 "The model returned
-    an empty answer."` — a model failure blamed for a routing problem.
-    """
-
-    status: ClassVar[int] = 409
-
-
 class ResearchLimitError(PipelineError):
-    """A forecast ran past a wall-time cap.
+    """A forecast, or a whole turn, ran past a wall-time cap.
 
     A hard error, never a degraded answer (brainstorm 2026Sep28). The search
     cap is a soft stop instead (plan review): it returns a message to the model
@@ -70,33 +49,3 @@ class QuotaExceededError(PipelineError):
     """A research turn the user's or the site's daily quota cannot pay for."""
 
     status: ClassVar[int] = 429
-
-
-class DocumentUnreadableError(PipelineError):
-    """The uploaded file is not a PDF or UTF-8 text file, or holds no readable text."""
-
-    status: ClassVar[int] = 422
-
-
-class DocumentTooLargeError(PipelineError):
-    """The uploaded file is over the byte, page, or chunk cap."""
-
-    status: ClassVar[int] = 413
-
-
-class DocumentLimitError(PipelineError):
-    """The user already holds the most documents a user may keep."""
-
-    status: ClassVar[int] = 409
-
-
-class NoDocumentError(PipelineError):
-    """A document question reached a thread that has no document."""
-
-    status: ClassVar[int] = 409
-
-
-class SandboxUnavailableError(PipelineError):
-    """The code sandbox could not be reached, failed internally, or answered nothing usable."""
-
-    status: ClassVar[int] = 503
